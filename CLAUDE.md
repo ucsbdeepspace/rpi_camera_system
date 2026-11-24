@@ -57,6 +57,113 @@ both sides individually looking plausible. See "Nucleo firmware built,
 wiring done" below for the full firmware detail; that section's earlier
 "not yet hardware-validated" caveat is now resolved.
 
+## New hardware: ZWO ASI290MM Mini (USB) brought up, same LED-timing characterization repeated — real speed win confirmed, exposure ruled out as a lever (2026-11-24)
+
+A second camera, a ZWO ASI290MM Mini (USB, IMX290-based mono sensor,
+1936x1096 max, 12-bit, 2.9µm pixel pitch, not UVC — needs ZWO's vendor
+SDK), was plugged in and brought up from scratch, then run through this
+project's established LED-toggle closed-loop timing methodology (same
+approach as `led_timing_histogram_test.py` on the OV9281) to see how it
+compares. This is a separate camera from the OV9281 dual-camera system
+the rest of this file concerns — not a replacement, a parallel
+characterization.
+
+**Bring-up**: ZWO's own download portal is unreachable/JS-only from here;
+used the `pyobs-asi` GitHub repo's vendored copy of the official SDK
+instead (same files, ZWO's own license header, confirmed authentic).
+Installed `zwoasi` via `pip3 install --break-system-packages zwoasi` (this
+Pi's usual externally-managed-environment workaround). Added a udev rule
+for USB permissions; `usbfs_memory_mb` bumped to 200 for this boot only
+(not yet made persistent — the udev `RUN+=` action didn't fire on a
+synthetic `udevadm trigger`, worked around manually, flagged as unconfirmed
+across reboots). Discovered `gpiochip4` renumbered to `gpiochip0` (RP1
+controller) on this boot — `asi290_preview.py`/`led_timing_histogram_test_asi.py`
+both use `GPIOCHIP=0`; **`camera_view_tool.py` still has the stale
+`HEARTBEAT_LED_GPIOCHIP=4` hardcoded and needs the same fix**, not yet
+done.
+
+Built `asi290_preview.py` (live OpenCV viewer + GPIO22 heartbeat blink, for
+physically lining up the LED) and `led_timing_histogram_test_asi.py`
+(the real closed-loop test, mirroring `led_timing_histogram_test.py`'s
+proven structure: auto-calibrate ROI/threshold from averaged ON/OFF
+frames, then toggle the LED with a random pre-command delay — 3x the
+measured frame period — to decorrelate command phase from the camera's
+own clock, same fix this project already validated on the OV9281).
+
+**Real throughput levers found by sweeping, not assumed**: exposure time
+has **zero** effect on this camera's frame rate (confirmed both via a
+calibration-only sweep and, this session, a direct closed-loop comparison
+at 96x72: 1000µs exposure → 1.04ms measured frame period, 5µs exposure →
+1.03ms — no change). The actual levers are `ASI_BANDWIDTHOVERLOAD`
+(USB throughput cap — found 94 to be the right value, vs. zwoasi's
+example default of 80) and ROI size (less data per frame over USB). This
+mirrors — with a different specific mechanism — this project's broader
+established lesson (see the OV9281 fps-root-cause and I2C-baud sections
+below) that the real bottleneck is rarely the first thing assumed.
+
+**Real bug found and fixed in `led_timing_histogram_test_asi.py`**: the
+capture timeout for every frame grab used the SDK's own suggested formula
+(`exposure_us/1000*2 + 500`ms) — at this script's 1ms default exposure
+that's a 502ms timeout, enormous next to this camera's real ~1-3ms frame
+periods at small ROIs. A single transient USB capture timeout during a
+320x240 run ballooned that one toggle's recorded latency to 503.522ms
+against an otherwise-clean p99 of 6.126ms — silently corrupting the run's
+max/std statistics, not a crash. **Fixed**: after calibration measures the
+real frame period (`MEASURED_FRAME_PERIOD_S`), the main test loop switches
+to a timeout of `max(50ms, 20x measured period)` instead of the
+exposure-based formula (calibration's own handful of capture calls keep
+using the old formula, since they aren't latency-sensitive). Verified
+directly: rerunning 320x240 after the fix gave a clean max=8.797ms, zero
+capture errors. The bug only actually fired once across all sizes tested
+(every other size's runs happened to have zero capture errors even before
+the fix) — but the fix is real and now structurally bounds any future
+transient timeout to ~50ms instead of ~500ms+.
+
+**Full ROI range swept, each with its own closed-loop histogram**
+(exposure=1ms, gain=150 held constant throughout, since exposure is
+confirmed not to matter):
+
+| ROI | measured frame period | n toggles | mean latency | p99 | max |
+|---|---|---|---|---|---|
+| 1936x1096 (full sensor) | 52.10ms | 79 | 53.43ms | 85.08ms | 86.69ms |
+| 800x600 | 12.12ms | 296 | 14.63ms | 20.93ms | 24.99ms |
+| 640x480 | 7.95ms | 347 | 16.83ms | 21.11ms | 21.44ms |
+| 320x240 | 2.97ms | 1104 | 4.43ms | 6.25ms | 8.80ms |
+| 160x120 | 1.60ms | 1934 | 2.64ms | 5.15ms | 8.84ms |
+| 96x72 | 1.04ms | 2785 | 1.95ms | 2.92ms | 4.60ms |
+| 64x96 | 1.32ms | 2163 | 2.53ms | 4.67ms | 51.96ms* |
+
+\* 64x96 hit one transient capture timeout per ~10s run, reproduced
+identically on a second run (also exactly 1 error, max ~52-53ms both
+times) — bounded cleanly by the timeout fix above rather than corrupting
+to 500ms+, but real and repeatable at this most-aggressive size, most
+likely an occasional USB transfer hiccup at the highest sustained rate
+tested. 96x72 (no errors in either run) is the better choice of "smallest
+practical ROI" for this reason, not 64x96.
+
+**Answers the two questions this session set out to answer**: (1) a real,
+substantial speed win exists from shrinking ROI — full sensor's ~53ms
+mean collapses to sub-5ms by 320x240 and under 2ms at 96x72, comfortably
+under Phil's 10ms target from 320x240 downward; (2) exposure is NOT the
+floor and pushing it down further does not help — it already has zero
+effect on frame rate at every size tested, so 1ms (chosen for motion-blur
+reasons, not speed) remains a fine default. ROI size (and, implicitly,
+`ASI_BANDWIDTHOVERLOAD`) is the floor, not exposure.
+
+Combined 7-panel comparison figure (one histogram per size + a
+latency-vs-ROI-pixel-count trend panel):
+`results/led_timing_histogram_asi_roi_comparison.png`, built by
+`scripts/build_asi_roi_comparison_plot.py`. Individual run data/plots:
+`results/led_timing_histogram_asi_random_*.npz`/`.png` (2026-11-24
+timestamps).
+
+**Not yet done**: fix `camera_view_tool.py`'s stale `HEARTBEAT_LED_GPIOCHIP=4`
+to `0`; make the `usbfs_memory_mb` bump persistent (currently only set for
+this boot); commit/push this session's new scripts and results to git —
+nothing from this ASI290MM Mini thread is committed yet; investigate the
+800x600/640x480 run-to-run variability noted during the sweep (not
+large enough to change any conclusion above, not yet explained).
+
 ## HANDOFF (2026-08-06): moving to the laptop to build the v2 firmware — Pi side is ready and running
 
 Picking up right after "Architecture DECISION v2" below (Nucleo runs the
