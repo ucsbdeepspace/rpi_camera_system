@@ -159,10 +159,499 @@ timestamps).
 
 **Not yet done**: fix `camera_view_tool.py`'s stale `HEARTBEAT_LED_GPIOCHIP=4`
 to `0`; make the `usbfs_memory_mb` bump persistent (currently only set for
-this boot); commit/push this session's new scripts and results to git —
-nothing from this ASI290MM Mini thread is committed yet; investigate the
-800x600/640x480 run-to-run variability noted during the sweep (not
-large enough to change any conclusion above, not yet explained).
+this boot); investigate the 800x600/640x480 run-to-run variability noted
+during the sweep (not large enough to change any conclusion above, not
+yet explained). **Committed and pushed** (`78c2cda`) — scripts, results,
+and slide deck additions for this thread are in git.
+
+## ASI290MM Mini wired into the real FTA closed loop as a position sensor — first light confirmed end-to-end, sensing-only so far (2026-11-24, same day)
+
+Follow-up to the LED-timing characterization above: since this camera's
+closed-loop latency came in far lower than anything measured on the
+OV9281 (sub-2ms at 96x72 vs. the OV9281's much higher numbers), the
+natural next question is whether it can replace the OV9281 as the
+position sensor in the real FTA beam-tracking closed loop documented
+extensively elsewhere in this file (Nucleo-run PID, voice-coil actuator,
+flexure) — not a new system, a new sensor for the existing one.
+
+**Confirmed the Nucleo is reachable from this Pi, not just the laptop
+used for all the PID-tuning sessions.** The last FTA entry in this file
+is dated 2026-09-10 and ended on an unresolved note (a Windows serial
+fault, final hardware state not confirmed) — this session is also the
+first time this particular loop has been touched since then, and from a
+different machine (this Pi, not the laptop). Both links came up clean
+once physically connected here: `i2cdetect` found the Nucleo at `0x42`,
+and its ST-Link VCP enumerated as `/dev/ttyACM0` at the already-
+established 460800 baud. `get_status` confirmed the firmware is alive
+and in a clean idle state (`mode=open_loop amp=0 estop=0 dac_x=95
+dac_y=95`, all gains reset to 0 — expected after a power cycle, gains
+live in RAM not flash). **Worth remembering going forward**: nothing
+about the VCP command protocol is laptop-specific — it's plain
+`pyserial`, and now that the Nucleo's USB is plugged into this Pi
+instead, the existing `fta_*.py` VCP scripts from the laptop-era PID
+work should run directly from here too, no second machine needed unless
+the firmware itself needs rebuilding (still requires STM32CubeIDE,
+still not installed on this Pi).
+
+**Confirmed the ASI camera genuinely sees the real steered beam, not
+just the LED timing-test target — this had never been checked before.**
+Captured a full-sensor frame at the actuator's idle position (DAC floor,
+`dac_y=95`): found a real, spatially concentrated bright spot (not flat
+sensor noise) with a visible diffraction/speckle pattern — the signature
+of a real focused beacon, unlike the flooding LED used for the timing
+tests. Then, with the amp enabled, commanded `set_y 2048` (the
+well-characterized clean operating point from the OV9281-era work) and
+captured again: the spot's peak moved from `(668, 123)` to `(1804,
+636)` — over 1000px in x, 500px in y — a huge, unambiguous shift tracking
+the DAC command exactly as expected. Hardware returned to safe idle
+immediately after (`set_y 95`, `amp_disable`, confirmed via `get_status`).
+This is real, direct confirmation that this camera's current physical
+aim intersects the actuator's beam path — not something that could be
+assumed from the LED-test optical setup, since that was a different
+target entirely.
+
+**Built `beam_position_streamer_asi.py`** — the ASI-camera analog of
+`beam_position_streamer.py`: capture -> intensity-weighted centroid
+(`find_beam_centroid`, simplified from the OV9281 scripts' version since
+zwoasi hands back clean 2D uint8 frames directly, no raw-R16
+byte-interleaving fix needed) -> `NucleoLink.send_position()`, reusing
+`nucleo_i2c_sender.py` completely unchanged (the I2C link only ever
+needed real pixel coordinates, never cared which camera produced them).
+Unlike the LED timing test's auto-calibrated ON/OFF threshold, this uses
+a fixed absolute threshold (8-bit value 50) against the beam's own
+observed brightness, since there's no clean "off" reference state for a
+continuously-present beam the way there was for a toggled LED.
+
+**First real end-to-end validation, full sensor (1936x1096), no ROI
+tuning yet**: ran the streamer live while polling the Nucleo's own
+`get_status` mid-stream — `tel_x=814.9 tel_y=234.8` on the Nucleo side
+matched the Python script's own simultaneously-printed `(815.0, 234.8)`
+almost exactly, `tel_status=1` (confident), `tel_age_ms=18` (fresh),
+`pkts=58 errs=0` (zero checksum errors). **This is a genuine, complete
+round trip** — ASI camera capture -> Python centroid -> I2C send ->
+Nucleo receive -> correctly decoded telemetry — the first time any
+camera other than the OV9281 has driven this control loop's sensing
+side. Detection itself was clean and stable at idle (steady centroid,
+sub-pixel jitter across dozens of frames), though only ~15-17fps at full
+sensor — expected, and the same "full-sensor detection cost is itself
+the bottleneck" lesson this project already learned once on the OV9281
+(see "fps root-cause" elsewhere in this file); narrowing the ROI once
+the beam's real operating range on this camera's sensor is known should
+fix this the same way it did there.
+
+**One real, physically-sensible wrinkle, not a bug**: the beam's resting
+position at `dac_y=95` drifted between the first manual check (`~650,
+~158` bbox center) and the later streamer run (`~815, ~235`), after an
+excursion to `dac_y=2048` and back. This is consistent with the
+actuator's own well-documented hysteresis near the DAC floor (see the
+"minor-loop hysteresis" and "first closed-loop PID bench test" sections
+elsewhere in this file) — large excursions near the floor are already
+known to not return to exactly the same resting point — not a detection
+or wiring problem.
+
+**Important expectation-setting, not yet tested**: this project's own
+prior investigation (see the long "chasing why is the loop unstable"
+thread and the open-loop Bode/ring-down work) concluded the dominant
+constraint on this plant's achievable closed-loop bandwidth was the
+actuator's own ~37-40Hz mechanical resonance eating phase margin, NOT
+sensor/transport latency — the real measured loop delay was already
+small (~11.5ms) even with the OV9281. If that conclusion holds, a much
+faster camera may not substantially change the achievable Kp/Ki ceiling,
+since the bottleneck was never primarily the sensor. Worth confirming
+directly rather than assuming either way, which is exactly why this is
+flagged as not yet tested rather than skipped.
+
+**Not yet done**: choosing a real ROI for this camera sized to the
+beam's actual operating range (not full sensor); any actual closed-loop
+PID engagement/tuning with this camera as the sensor (everything above
+is open-loop sensing validation only — `mode` was never switched to
+`closed_loop`); re-running any of the established characterization
+(step response, sine tracking) with this camera in the loop to directly
+compare against the OV9281-era numbers; committing `beam_position_streamer_asi.py`
+and this entry — not yet done as of this entry. State left: hardware
+safely idle (`mode=open_loop amp=0 estop=0 dac_x=95 dac_y=95`), Nucleo
+and ASI camera both still wired to this Pi.
+
+### RETRACTED below — see "RESOLVED" entry further down: this was a test-methodology bug (dac_x left at 95 with amp enabled), not a hardware fault. Neither the amp swap nor the actuator swap described below was actually necessary.
+
+### BLOCKER (2026-11-24, same day), RETRACTED: actuator now thrashes even at dac_y=2048 in plain open-loop — something has changed physically since the 2026-09-10 session, stop driving it until inspected
+
+Attempted a calibration grid sweep (`fta_calibration_vcp.py`) to map this
+camera's view of the DAC->pixel relationship, needed before any real
+closed-loop attempt since this camera's optical path/orientation has
+never been calibrated (unlike the extensively-characterized OV9281 setup
+behind every PID-tuning entry above).
+
+**Wide sweep (300-3700, step 500, 49 points)**: 18/49 points lost the
+beam or produced inconsistent readings at the range extremes — user
+directly observed the actuator **thrashing** during this run, confirmed
+by eye, not just inferred from the data. Matches the already-documented
+"Thermal/current-limit oscillation is cumulative heating, not a fixed DAC
+threshold" finding (2026-09-10 section above) at first glance.
+
+**Narrower sweep (1300-2300, step 200, 36 points)**, deliberately chosen
+from the region that looked self-consistent in the first sweep, to avoid
+the suspected thermal extremes: all 36 points nominally "captured," but
+the fit was still bad (RMS ~250-270px) and NOT from 1-2 outliers — the
+whole region showed real structure inconsistent with a stable response
+surface (long flat stretches where the centroid barely moved across
+hundreds of DAC counts, then sharp jumps). **User confirmed live: it
+thrashed again during this run too**, despite being picked specifically
+to avoid that. This means at least some of what looked like "the plant's
+real nonlinearity" in the point-by-point residual breakdown was likely
+captures taken mid-thrash, not genuine stable structure — that
+interpretation should not be trusted.
+
+**Decisive test: a single, slow, manual `set_y 2048`** (the actuator's
+own well-established clean/low-hysteresis operating point — the one
+behind essentially every PID gain search, step-response, and sine-
+tracking result in this entire file) — plain open loop, amp enabled, no
+PID/gains involved at all, nothing exotic. **User confirmed: it
+thrashed.** Immediately commanded `set_y 95` + `amp_disable`; confirmed
+via `get_status` returned to `mode=open_loop amp=0 estop=0 dac_x=95
+dac_y=95` safely.
+
+**This is a real, repeated hardware-level finding, not a calibration or
+software problem.** `dac_y=2048` has worked reliably, every single time
+it was used, across dozens of sessions documented throughout this file.
+Thrashing there now, in the simplest possible open-loop command with no
+control loop active, means something about the physical system has
+changed since the last documented FTA session (2026-09-10) — most likely
+candidates, NONE confirmed: a connection on the amp board degraded or
+loosened, the actuator/flexure mount shifted, a component on the amp
+board failed or is marginal, or a power-supply issue. **Not something to
+keep troubleshooting by trying more DAC values from software** — every
+further attempt risks more stress on hardware that may already be
+degraded. Stopped here rather than continuing to probe.
+
+**State left**: hardware confirmed safe (`mode=open_loop amp=0 estop=0
+dac_x=95 dac_y=95`) via `get_status` immediately after the thrash.
+`beam_position_streamer_asi.py` (background, full-sensor, sensing-only,
+PID never engaged) may still be running. **Next step, before any further
+actuator driving of any kind**: physically inspect the amp board
+(connections, any visible damage), the actuator/flexure mount, and the
+power supply — this blocks not just the ASI-camera closed-loop goal but
+any further FTA work at all until resolved. The sensing-side validation
+earlier in this entry (ASI camera -> I2C -> Nucleo telemetry) remains
+valid and unaffected — this blocker is specifically about driving the
+actuator, not about the camera or the I2C link.
+
+### RESOLVED (2026-11-24, same day): the "blocker" above was a test-methodology bug, not a hardware fault — `dac_x` was left at 95 (the floor) with the amp enabled during every thrash test, and 95 is NOT near-zero output on this bipolar amp; 2048 is. Both the amp swap and the actuator swap described above were unnecessary.
+
+Followed the blocker above by physically swapping hardware to isolate
+the fault, in order: **swapped the amp board** — thrashed again at a
+single, slow, manual `set_y 2048` test, ruling out the amp as the sole
+cause. **Swapped the actuator/coil/flexure too** (a different unit,
+thought to be equivalent to the one it replaced, not currently in the
+optical path so this test didn't need the camera) — thrashed again at
+the identical test, ruling out the actuator as the sole cause too. Two
+real hardware swaps, neither fixed it — strong evidence by this point
+that the fault wasn't in either swapped component.
+
+**User asked the question that actually found it**: "did you set x and y
+both to 2048? 2048 is zero output, the amps are bipolar." It hadn't —
+every test above only ever commanded `set_y 2048`, leaving `dac_x` at
+95, this project's long-standing "idle" convention. On a bipolar amp
+(zero-centered at the DAC midpoint, 2048, not at the register's `[95,
+4000]` floor), **95 is actually a sustained, near-maximum one-sided
+drive, not a neutral value** — exactly the already-documented
+"continuous ~1.69W, the single highest-power state across the whole DAC
+range" finding from the 2026-09-10 thermal-characterization entry above,
+which was always about DAC=95 specifically, not some other extreme. Every
+thrash test above had been holding the OTHER (untested) axis pinned at
+that highest-stress state for the entire test, on whichever amp/actuator
+happened to be installed at the time.
+
+**Retested with BOTH axes set to 2048 (true zero output on both
+channels), amp enabled**: **steady, no thrashing.** Confirmed this is
+the fix, not a fluke — this is the one and only configuration tried all
+session that didn't thrash.
+
+**Why this wasn't a problem during the months of OV9281-era PID work
+documented throughout this file**: most likely the lower-resistance coil
+board (1.6ohm, installed per the 2026-09-10 entries, vs. the original
+2.85ohm board used through most of this file's earlier PID-tuning
+history) draws meaningfully more current at the same one-sided DAC
+deflection (`P = V^2/R`, lower R -> higher power for the same commanded
+voltage) — so parking an inactive axis at 95 was always somewhat
+wasteful, but became actively destabilizing only once the lower-
+resistance board was in the loop. Not confirmed directly (would need
+measuring current draw at dac=95 on both the old and new boards to be
+sure), but consistent with everything already on record.
+
+**Important caveat, not to overclaim**: this cleanly explains the
+decisive manual single-axis test (`set_y 2048` with `dac_x` left at 95)
+and most likely also the brief instant at the very start of each grid
+sweep (both axes begin at 95,95 when `amp_enable` fires, before the
+first `set_x`/`set_y` of the sweep lands). It does **not** obviously
+explain the two earlier grid-sweep thrashing incidents on their own —
+during both the wide (300-3700) and narrow (1300-2300) sweeps, BOTH axes
+were actively swept within ranges that stay numerically closer to 2048
+than 95 ever is (e.g. even the narrow sweep's extreme, 1300, is 748
+counts from 2048, vs. 95's 1953 counts), and neither axis was ever
+parked at the 95 floor mid-sweep. Whether those two sweeps were thrashing
+for the same underlying reason (perhaps less severely, since the
+deflections involved were smaller) or for a genuinely separate reason
+(e.g. the already-documented cumulative-heating effect, or something
+about the serpentine sweep's rapid back-to-back large moves) is **not
+resolved** — worth watching for when the calibration sweep is retried,
+not assumed fixed just because the single-axis case is now understood.
+
+**Practical rule going forward, worth real emphasis**: whenever the amp
+is enabled, on either axis, BOTH axes should sit at 2048 (true zero
+output) unless actively being driven to a specific target — never leave
+an inactive axis parked at 95 with the amp on. `95,95` remains the
+correct, safe idle value ONLY when paired with `amp_disable` (which cuts
+current regardless of DAC value) — exactly the convention this file's
+"state left" notes already always used, every single prior session. The
+bug was specifically in this session's manual single-point test
+procedure (amp enabled, only one axis set, the other left at 95), not in
+the established idle-state convention itself.
+
+**Net effect**: no hardware is actually faulty. The amp and actuator
+swapped out during this investigation were not necessarily broken either
+— there was no working/not-working comparison to indict them, since the
+real variable was never which component was installed. Resuming the
+ASI-camera calibration work (the original goal before this detour) can
+proceed, with grid sweeps correctly holding whichever axis isn't being
+swept at 2048 (dead center), not 95. Hardware left safely idle
+(`mode=open_loop amp=0 estop=0 dac_x=95 dac_y=95`) at the end of this
+entry.
+
+### Closed-loop calibration + sine tracking on the ASI290MM Mini — single-axis stability bisected, and a real ~10x actuator-gain discrepancy flagged (2026-11-24, same day)
+
+With the test-methodology bug above resolved, proceeded with the original
+goal: calibrate this camera's view of the DAC-to-pixel relationship and
+run a real closed-loop sine-tracking test, the same methodology already
+established for the OV9281 elsewhere in this file.
+
+**Calibration**: ran three grid sweeps centered on dac=(2048,2048) (the
+bipolar amp's true zero-output point, not the open-loop floor 95 — see
+the RESOLVED entry above), each confirming a real, repeatable, swapped
+(not diagonal) mapping: `dac_y` drives `cx` (~-0.90 px/count) and `dac_x`
+drives `cy` (~-0.73 px/count), both negative-gain, both roughly an order
+of magnitude stronger than the OV9281's own well-characterized local gain
+near its equivalent operating point (~0.09-0.13 px/count). A fine 9x9
+(81-point) grid at step=100 confirmed this is locally clean and smooth
+immediately around (2048,2048) (the earlier coarser grids' large RMS
+residual and apparent "pinch points" are large-signal/far-corner effects,
+not local nonlinearity at the center) — see
+`results/fta_calibration_vcp_asi_fine.npz` and
+`results/fta_calibration_grid_mesh_asi.png` (now using a generalized
+`fta_calibration_grid_mesh.py` with `--microns-per-pixel`/
+`--pixel-pitch-label`, since it was hardcoded to the OV9281's 3.0µm pitch
+before this session — ASI290MM Mini is 2.9µm).
+
+**Closed-loop single-axis sign bug found and fixed on the first attempt.**
+The existing firmware's control law has no axis-dependent sign handling
+built in — it was originally tuned against the OV9281's locked-optics
+calibration, where `dac_y`→`cx` gain was measured **positive** (+0.126
+px/count, see the 2026-08-12 "Optics locked down" entry below). This
+camera's measured gain for the same pathway is **negative**
+(~-0.90 px/count) — opposite sign. A positive `Kp` on a negative-gain
+plant is positive feedback, confirmed directly: the first closed-loop
+attempt (Kp=+0.2, Ki=0) drove `cx` the wrong direction, away from target,
+though safely (small Kp, no divergence, cleanly disengaged). Switching to
+a **negative** `Kp` restored correct (if initially incomplete, P-only)
+convergence — same lesson this project's own OV9281 work already learned
+once (its very first closed-loop attempt diverged for the same sign
+reason), now confirmed to generalize to a differently-wired/oriented
+camera too.
+
+**Single-axis Kp bisected via closed-loop sine tracking** (on-board sine
+generator, `fta_closed_loop_onboard_sine_test.py`, unmodified — reused
+directly since its telemetry parsing already uses field-search regexes
+robust to wire-format growth), 1Hz/15px amplitude, axis 1 (`dac_y`→`cx`),
+axis 2 explicitly disabled:
+
+| Kp | character |
+|---|---|
+| -0.20 | stable, but correction too small to produce any visible mechanical response (`dac_y` only swung ±2.5 counts -- below some real stiction/deadband threshold) |
+| -0.35 | **clean, stable**, modest real tracking (17% gain, sane +25ms lag), bounded throughout the full 8s window |
+| -0.60 | unstable -- clean for ~1.5-2s then a clearly growing oscillation that never settles |
+| -2.00 | badly unstable from the start -- `dac_y` swung ~1300-2800, `cx` swung ~400-1200px, real cross-coupling into the uncontrolled `cy` axis too |
+
+Real stability boundary sits between -0.35 and -0.60 -- narrower than a
+naive "scale the old Kp=1.75 down by the ~10x gain ratio" estimate
+(~0.175) would suggest, though in the right ballpark. **Kp=-0.35 is the
+current confirmed-safe working point**; not yet pushed closer to the
+boundary, and no `Ki` has been tried yet (every test above is pure P).
+One methodology note: before each retry, found the background position
+streamer (`beam_position_streamer_asi.py`) needs restarting fairly
+often (its own `--duration` elapses, usually within several minutes of
+inactivity between tests) -- always confirm `tel_age_ms` is fresh via
+`get_status` before trusting a new test's baseline.
+
+**A real, unresolved, somewhat alarming hardware question, raised by the
+user and worth flagging prominently**: the ~10x gain discrepancy between
+this camera's measured `dac_y`→`cx` sensitivity and the OV9281's own
+(~0.90 vs ~0.09-0.13 px/count) does NOT appear to be explainable by
+optics or pixel size. The optics are 1:1 magnification in both cases, and
+the two cameras' pixel pitches are nearly identical (OV9281 3.0µm/px,
+ASI290MM Mini 2.9µm/px, ~3% apart) -- nowhere near enough to account for
+a 10x difference. That leaves the **actuator itself** moving ~10x further
+per DAC count than when the original OV9281-era numbers were measured, a
+real physical change, not a camera/measurement artifact. Checked
+against what's already on record: the documented coil swap (2.85ohm ->
+1.6ohm, see the 2026-08-27 "Revert-and-retest"/thermal-characterization
+entries below) only predicts up to ~1.78x more force/displacement for the
+same commanded voltage (force/displacement ∝ 1/R at fixed drive voltage)
+-- leaving roughly a **5-6x residual, unexplained by anything already
+documented**. Candidates, none confirmed: a softer/more compliant flexure
+than the one originally characterized (displacement = force/stiffness, so
+a lower spring constant directly multiplies displacement for the same
+force), a different amplifier transconductance/gain setting, or some
+combination. This plausibly explains why today's safe Kp range (~-0.35,
+roughly 1/5 of the old Kp=1.75 baseline) needed to be so much smaller than
+even the naive 10x-gain-scaled estimate, and may be connected to the
+thrashing/instability episodes earlier in this same session -- if the
+actuator is genuinely this much more force-sensitive now, DAC ranges and
+gains this project previously treated as safe may carry less margin than
+assumed. **Not yet investigated further**: no direct, camera-independent
+physical displacement measurement has been done to confirm the magnitude
+or isolate flexure-stiffness vs. amplifier-gain as the dominant remaining
+factor.
+
+**State left**: hardware safely idle. Raw sine-tracking data:
+`results/fta_closed_loop_onboard_sine_asi_1Hz*.npz`/`.png` (four runs:
+Kp=-0.2, -2.0, -0.6, -0.35). Calibration data:
+`results/fta_calibration_vcp_asi_centered2.npz`/`_centered3.npz`/`_fine.npz`.
+**Not yet done**: Kp bisection closer to the real boundary (-0.35 to
+-0.60); any `Ki`; axis 2 (`dac_x`→`cy`) closed-loop validation; the
+amplitude-matching question (today's 15px/~87µm pk-pk sine doesn't match
+either of the OV9281's own historical benchmarks, 25px/150µm or the
+later "realistic-disturbance" 2.5px/15µm -- not yet rerun at a matched
+amplitude); the ~10x actuator-gain discrepancy investigation above.
+
+### PARTIALLY SUPERSEDED below ("Camera rotation confound..."): the "each amp drives a specific axis" explanation here turned out to be wrong — see the correction further down. The magnitude conclusion (amp choice doesn't explain the ~10x discrepancy) still stands.
+
+### Amp board ruled out as the source of the ~10x gain discrepancy (2026-11-24, same day)
+
+User swapped back to the other physical amp board (the one in place before
+today's amp-swap troubleshooting) specifically to check whether the choice
+of amplifier itself could explain the ~10x gain discrepancy flagged above.
+Nucleo reset during the physical reconnection (fresh ~56s uptime,
+gains/telemetry counters cleared — expected, not a fault); restarted
+`beam_position_streamer_asi.py`, reconfirmed fresh telemetry before testing.
+
+**Quick open-loop step check, both axes, 200-count step from the safe
+dac=(2048,2048) zero point** (`fta_step_response_test_vcp.py`, same method
+used throughout this session): with this amp installed, `dac_y` now shows
+**no response** (0.6px for 200 counts — noise level), while `dac_x` shows
+a **strong** response (`cy` moved 193.1px for 200 counts, ~0.97 px/count).
+
+**Conclusion: the amp board is not the source of the discrepancy.**
+Swapping amps changed *which DAC channel is actually live* (plausibly
+each amp board is wired to drive a specific physical axis, so swapping
+amps swapped which one has current flowing) — but the **magnitude** is
+essentially unchanged: ~0.97 px/count with this amp vs. ~0.90 px/count
+measured earlier today with the other one. Both amps show the same
+order-of-magnitude strong gain; neither matches the OV9281's historical
+~0.09-0.13 px/count. **The ~10x discrepancy must still be explained by
+something else** (the coil/flexure change already discussed, or another
+unidentified factor) — amplifier choice is now ruled out. Hardware left
+safely idle (`mode=open_loop amp=0 estop=0 dac_x=2048 dac_y=2048`).
+
+### Camera rotation confound found and corrected — the "each amp drives a specific axis" theory above was wrong; real mapping is clean once the camera is straight, and the ~10x gain magnitude still holds (2026-11-24, same day)
+
+User flagged, mid-investigation, that the camera had physically rotated
+at some point during today's session — not accounted for in any of the
+amp-comparison testing above. This directly explains the confusing
+pattern already seen: `dac_y` appearing to move both `cx` and `cy` by
+comparable amounts in one clean isolated test (99px and 122px for a
+200-count step, with the first amp reinstalled, just before this was
+caught), when every other measurement all day had found one axis clearly
+dominant. Camera rotation mixes `cx`/`cy` cross-coupling into what should
+be two separable single-axis pathways — exactly the kind of artifact that
+would masquerade as "the amp changes which axis responds."
+
+**After the user physically straightened the camera, repeated the same
+isolated single-axis step method (200 counts from the safe dac=2048,2048
+zero point) on both axes**:
+
+| axis | dominant response | cross-coupling |
+|---|---|---|
+| `dac_y` → `cx` | 162.0px / 200 counts = 0.81 px/count | 24.8px into `cy` (~6:1 ratio) |
+| `dac_x` → `cy` | 150.8px / 200 counts = 0.75 px/count | 0.6px into `cx` (noise level) |
+
+Much cleaner than anything measured earlier today — `dac_x`→`cy` in
+particular is now essentially pure single-axis, no measurable
+cross-coupling at all. **This retracts the "each amp board drives a
+specific physical axis" explanation from the entry above** — the real
+mapping is the same swapped (`dac_y`→`cx`, `dac_x`→`cy`) pairing
+confirmed earlier in the day by the fine calibration grid, and the
+apparent axis-swap-between-amps finding was most likely just camera
+rotation happening to occur around the same time as the amp swap, not a
+real property of either amp board. (Which amp was actually installed for
+this final straightened-camera check was not re-confirmed against the
+two swaps earlier in the session — worth being clear that this result
+doesn't by itself re-establish which amp is "correct," only that the
+mapping is clean once the camera is straight.)
+
+**The magnitude conclusion is unchanged and reinforced**: both
+straightened-camera gains (0.81, 0.75 px/count) remain in the same
+~0.7-1.0 px/count range as every other measurement today, still roughly
+an order of magnitude above the OV9281's historical ~0.09-0.13 px/count.
+Camera rotation explains the cross-coupling confusion, not the overall
+gain magnitude — the ~10x actuator-gain discrepancy flagged earlier
+remains real and holds up even after removing the rotation confound.
+
+### RESOLVED (2026-11-24, same day): the ~10x actuator-gain discrepancy is NOT a mystery — it's a known, independently triple-confirmed hardware change from ~2026-09-10, already documented in this project's sibling repos
+
+User pointed at two sibling repos this project hadn't cross-referenced
+before: `ucsbdeepspace/pcap_position_control` and
+`ucsbdeepspace/pmw3360_position_control` — parallel efforts closing the
+loop on this exact same FTA actuator/Nucleo rig with different sensors
+(a PCap04 capacitive sensor, and a PMW3360/PMW3389 optical-flow sensor,
+respectively), split out of this repo on 2026-09-23. Got read-only deploy-
+key access (two new keys, `id_ed25519_pcap_pmw` / `id_ed25519_pmw3360`,
+one per repo per GitHub's one-repo-per-key limit) and cloned both.
+
+**`pcap_position_control`'s CLAUDE.md already answers this, in detail,
+with its most authoritative entry explicitly marked as superseding an
+earlier wrong guess** ("Micron scale: calibrated against the camera,
+2026-11-03", which itself supersedes "The micron scale here is probably
+~7x too large", 2026-10-15). The real numbers, cross-checked across THREE
+independent sensors on the same hardware:
+
+| sensor | measured gain |
+|---|---|
+| OV9281 camera, 5x5 grid, DAC 1775-2325, 3 Nov (same flexure/coil board as that day's PCap runs) | dac_y 2.86 um/count, dac_x 2.94 um/count |
+| PCap capacitive sensor, same day | ~0.98 fF/DAC count = ~3 um/fF near the operating point |
+| PMW3389 optical-flow sensor, 10 Nov, cross-checked against the 4mm total stage travel | ~1.63 um/count stop-to-stop; dac_x 2.82 um/DAC (4% from camera), dac_y 2.13 um/DAC (25% low, attributed to the stage being remounted between measurements) |
+
+**This matches today's ASI290MM Mini measurement closely**: ~0.75-0.9
+px/count x 2.9um/px = ~2.2-2.6 um/count — squarely in the same 2.1-3.1
+um/count range all three of the above already converged on. Today's
+reading is a **fourth independent confirmation**, not a new or unexplained
+result.
+
+**Root cause, per the sibling repo's own resolved history**: the "thin
+flexure (0.5mm arms) + new low-resistance coil board" has been on this
+rig for "all PCap work since 2026-09-10 and all PMW work" — the exact
+same hardware swap already documented in THIS file's own 2026-09-10
+entries ("Old flexure... + new low-resistance coil board physically
+swapped in"). The old "camera era" baseline — 0.27-0.40 um/count
+(matching the OV9281's historical ~0.09-0.13 px/count quoted throughout
+this file) — was measured on the OLD flexure/coil board, which has not
+been on the rig since that swap over two months ago. The sibling repo's
+own conclusion, stated plainly: "The new board really has ~10x the old
+board's gain." An earlier (2026-10-15) guess in that same repo that the
+scale might be "~7x too large" was itself a confusion from comparing
+across different hardware generations (old-board camera calibrations and
+PMW *rated* sensitivity vs. new-board PCap readings) — corrected once a
+same-day, same-hardware camera+PCap cross-check was actually done.
+
+**Net effect**: the "alarming ~10x discrepancy" flagged earlier today in
+this file is fully explained, not an open mystery — it is the direct,
+expected, already-measured consequence of the 2026-09-10 flexure/coil
+swap, holding consistently across four independent sensors (camera-then,
+PCap, PMW, camera-now) across two repos and two months. No further
+investigation needed on the "is this real / what's causing it" question;
+any future gain-tuning work on this rig should use ~2-3 um/DAC-count (or
+~0.07-0.1 px/count per micron of the camera in use, i.e. roughly
+0.7-1.0 px/count at the OV9281/ASI290MM Mini's ~2.9-3.0 um/px pitch) as
+the current reality, not the old ~0.27-0.40 um/count "camera era" figure.
 
 ## HANDOFF (2026-08-06): moving to the laptop to build the v2 firmware — Pi side is ready and running
 

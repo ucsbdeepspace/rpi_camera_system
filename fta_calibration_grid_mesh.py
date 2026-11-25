@@ -54,7 +54,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--in", dest="calib_path", default=DEFAULT_CALIB_PATH)
     parser.add_argument("--out", dest="out_path", default="results/fta_calibration_grid_mesh.png")
+    parser.add_argument("--microns-per-pixel", type=float, default=MICRONS_PER_PIXEL,
+                         help="default 3.0 (OV9281 pixel pitch); pass 2.9 for the "
+                              "ZWO ASI290MM Mini's pixel pitch instead.")
+    parser.add_argument("--pixel-pitch-label", default="OV9281 pixel pitch",
+                         help="text describing which camera's pitch is in use, shown in the title")
     args = parser.parse_args()
+    microns_per_pixel = args.microns_per_pixel
 
     d = np.load(args.calib_path)
     dac_x, dac_y, cx, cy = d["dac_x"], d["dac_y"], d["cx"], d["cy"]
@@ -105,18 +111,18 @@ def main():
     ax.set_ylabel("cy (pixel)")
     ax.set_title("Commanded DAC grid drawn in centroid (pixel) space\n"
                   "— rectangular & evenly spaced = clean; sheared/bunched = distorted\n"
-                  "3.0µm/px (OV9281 pixel pitch, 1:1 fiber-to-sensor)",
+                  f"{microns_per_pixel:.1f}µm/px ({args.pixel_pitch_label}, 1:1 fiber-to-sensor)",
                   fontsize=12.5, fontweight="bold")
     ax.grid(True, color="#e1e0d9", linewidth=0.6)
     ax.set_aspect("equal", adjustable="datalim")
 
     sec_x = ax.secondary_xaxis(
         "top",
-        functions=(lambda px: px * MICRONS_PER_PIXEL, lambda um: um / MICRONS_PER_PIXEL))
+        functions=(lambda px: px * microns_per_pixel, lambda um: um / microns_per_pixel))
     sec_x.set_xlabel("cx (µm)")
     sec_y = ax.secondary_yaxis(
         "right",
-        functions=(lambda px: px * MICRONS_PER_PIXEL, lambda um: um / MICRONS_PER_PIXEL))
+        functions=(lambda px: px * microns_per_pixel, lambda um: um / microns_per_pixel))
     sec_y.set_ylabel("cy (µm)")
 
     fig.tight_layout()
@@ -135,7 +141,7 @@ def main():
         xs, ys = cx[mask][order], cy[mask][order]
         span = np.hypot(xs[-1] - xs[0], ys[-1] - ys[0])
         print(f"  dac_y={int(y):5d}: total travel across dac_x sweep = {span:7.1f}px "
-              f"({span*MICRONS_PER_PIXEL:7.1f}um)")
+              f"({span*microns_per_pixel:7.1f}um)")
 
     print("\nColumn extents (cx,cy) span per dac_x value, i.e. how far dac_y sweeps the point "
           "in pixel space at each dac_x:")
@@ -145,7 +151,7 @@ def main():
         xs, ys = cx[mask][order], cy[mask][order]
         span = np.hypot(xs[-1] - xs[0], ys[-1] - ys[0])
         print(f"  dac_x={int(x):5d}: total travel across dac_y sweep = {span:7.1f}px "
-              f"({span*MICRONS_PER_PIXEL:7.1f}um)")
+              f"({span*microns_per_pixel:7.1f}um)")
 
 
 if __name__ == "__main__":

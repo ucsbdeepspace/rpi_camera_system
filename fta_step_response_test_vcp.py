@@ -94,11 +94,21 @@ FTA_BAUD = 460800
 MICRONS_PER_PIXEL = 3.0  # OV9281 pixel pitch, same constant as fta_step_response_test.py
 
 # Per-relayed-packet line printed by main.c's main loop, e.g.:
-#   "seq= 63 status=1 x=965.6 y=563.5 pkts=3521 errs=0"
+#   "seq= 63 status=1 x=965.6 y=563.5 tgt=0.0 tgt_y=0.0 dac_y=200 dac_x=95
+#    tick=487235 pkts=3521 errs=0 cseq=0"
 # x/y are already POSITION_SCALE-descaled real pixel values (one decimal
-# digit), not raw wire units -- no further scaling needed here.
+# digit), not raw wire units -- no further scaling needed here. Several
+# fields (tgt=, tgt_y=, dac_y=, dac_x=, tick=, cseq=) were added to this
+# wire format over the course of this project's PID-tuning work, after
+# this script's original `$`-anchored regex was written -- same
+# "add a wire field, forget one of the several scripts that parse it"
+# bug class CLAUDE.md documents hitting repeatedly elsewhere (found for
+# real here 2026-11-24: every sample was being silently dropped). Fixed
+# by only requiring the fields this script actually uses, in order, with
+# an unanchored `.*` gap for anything that may be inserted between y= and
+# pkts= in the future.
 TELEMETRY_RE = re.compile(
-    r"^seq=\s*(\d+)\s+status=(\d+)\s+x=(-?\d+\.\d)\s+y=(-?\d+\.\d)\s+pkts=(\d+)\s+errs=(\d+)$")
+    r"^seq=\s*(\d+)\s+status=(\d+)\s+x=(-?\d+\.\d)\s+y=(-?\d+\.\d)\b.*?\bpkts=(\d+)\s+errs=(\d+)")
 
 # get_status reply, e.g.:
 #   "STATUS mode=open_loop amp=1 estop=0 dac_x=200 dac_y=200 tel_x=965.6
