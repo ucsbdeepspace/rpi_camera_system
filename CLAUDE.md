@@ -57,6 +57,272 @@ both sides individually looking plausible. See "Nucleo firmware built,
 wiring done" below for the full firmware detail; that section's earlier
 "not yet hardware-validated" caveat is now resolved.
 
+## New `asi_flexure_noise_test.py` tool built for a specific user-given protocol (96x72 ROI, dark-subtract, +-10 count flexure step, 60s static-noise hold) — found the beam is a smeared/fringed streak (not a clean spot), a real ROI-centering/clipping lesson, and final clean static-pointing-noise numbers (2026-11-25, later same day)
+
+Different thread from the sine-tracking/hang-hardening work above, same day: the
+user gave a specific, fully-spec'd characterization protocol to run on the
+ASI290MM Mini — a 96x72 ROI (~960fps class) around the beacon spot, exposure
+<=0.9ms, low gain, optical power tuned via the attenuator (not gain) until the
+spot's peak sits at 50-80% of full scale, every frame dark-subtracted before
+centroiding, a +-10-count flexure step test on each axis (expected ~0.90
+px/count dac_y->cx, ~0.73 px/count dac_x->cy), then a 60s static hold with
+RMS + spectrum, converted to physical units via 2.63um/px and 1.31urad/um
+(pixel -> local displacement -> array-pointing angle). Built
+`asi_flexure_noise_test.py` (new, committed-quality, repo root) with
+subcommands `locate`/`monitor-peak`/`watch`/`dark`/`flexure-step`/`hold`
+implementing the whole protocol.
+
+**Real, recurring lesson: a background/bash-captured "live" monitor is not
+actually live for a human at the bench.** First attempt at attenuator tuning
+used a terminal `monitor-peak` mode run via a backgrounded tool call —
+by the time its own internal timeout elapsed and the result came back, the
+user had already cranked the attenuator straight through the 128-204 target
+and pegged the sensor at 255 (full saturation) for most of the window, with
+zero real-time feedback to stop at the right point. **Fixed by building a
+real GUI window instead** (`watch` mode, `cv2.imshow` on the Pi's own
+desktop, confirmed via `grim` screenshot) — a live, color-coded peak readout
+(green/yellow/red) the user watches directly with zero intermediary lag, no
+polling/notification delay. This is the right pattern for any future
+"human needs real-time visual feedback while adjusting something physical"
+step on this rig — a backgrounded terminal command is NOT a substitute for
+an actual on-screen display, regardless of how often it's polled.
+
+**Real bug caught immediately on first `watch` launch**: a transient USB
+`asi.ZWO_Error: Timeout` on the very first capture crashed the window
+outright — the same already-documented-elsewhere occasional transient
+capture timeout (`led_timing_histogram_test_asi.py`,
+`beam_position_streamer_asi.py`) that this new script's own capture call
+sites had not yet been guarded against. Added a shared `safe_capture()`
+retry wrapper and applied it to every raw `capture_video_frame` call site in
+the file, not just the one that crashed — this class of transient failure is
+real and not rare enough to leave any call site unguarded.
+
+**Real, substantial visual finding, not just a windowing nuisance: the
+"spot" is not a focused Gaussian/Airy blob at all — it's an elongated,
+~45-degree comet-like streak with periodic fringe-like ripples along its
+length**, confirmed by actually capturing and looking at a contrast-
+stretched image (not inferred from statistics). This explains, after the
+fact, essentially everything confusing about the ROI-centering work in this
+entry: a thresholded extent of ~99-111px wide (vs. the spec'd 96px window)
+is a real property of this smeared shape, not noise or a bad threshold.
+User asked directly whether this meant the optics needed cleaning --
+cleaned/touched the optics once; a before/after comparison (same contrast-
+stretch method) showed the spot's basic streak+fringe character **essentially
+unchanged**, though the user judged it "looks much better than before" and
+chose to proceed rather than keep chasing it further. Net: real, not fully
+resolved -- worth another look (cleaning pass, focus check, or checking for
+a stray reflection/ghost path) if the dac_y discrepancy below ever needs to
+be fully closed, but not blocking for now.
+
+**Real ROI-centering lesson, found the hard way, twice**: naively centering
+the 96x72 window on the spot's intensity-WEIGHTED centroid left it clipped
+hard against one edge (e.g. `roi-pos 660,670` gave L=19px slack / R=0px,
+i.e. ~20px of real signal cut off on only one side) because the streak's
+own intensity distribution is asymmetric -- the weighted centroid sits
+closer to the brighter/shorter tail, leaving the dimmer/longer tail no
+room. Fixed by centering on the thresholded extent's GEOMETRIC midpoint
+instead (balances margins on both sides, even if neither centering choice
+can make a wider-than-96px feature fit with zero clipping at all) --
+every subsequent ROI placement in this session used this method. **Second,
+compounding lesson**: the spot's real on-sensor position differs measurably
+between the open-loop idle DAC state (95,95) and the real
+`amp_enable`+`(2048,2048)` operating baseline the actual test runs at (a
+real, repeatable ~15-20px shift) -- an early centering pass done at idle
+left the window badly misaligned once the real test repositioned the
+actuator. **Any future ROI-centering pass for this rig must be done with
+the actuator already at its real test baseline, not at idle.**
+
+**The beam drifted substantially (and sometimes went to literally zero
+signal) multiple times this session, unprompted by anything software-side**
+-- once by ~190px after a round of optics handling/cleaning, and once to
+completely undetectable (peak=2 at 3000us/gain=150 full-sensor, i.e. no
+light reaching the sensor at all) because the beam path was physically
+blocked between tests. Neither was a bug -- both resolved immediately once
+located fresh (`locate`-style full-sensor bright-frame scan) or once the
+user confirmed the path was unblocked. **Practical lesson: always re-locate
+fresh before trusting an old `--roi-pos`, especially after ANY physical
+handling of the bench** -- this rig's beam position is not stable across a
+session once people are touching things near it.
+
+**Flexure step test (+-10 counts, Kp/Ki uninvolved -- pure open-loop
+set_x/set_y), three attempts converging on the real picture**:
+
+| attempt | ROI | dac_x->cy | dac_y->cx |
+|---|---|---|---|
+| 1 (misaligned, idle-position-centered) | 96x72 @ 660,670 | 0.665 (-9%), high cross-coupling | 0.467 (-48%) |
+| 2 (re-centered at the real 2048,2048 baseline) | 96x72 @ 684,853 | **0.849 (+16%), clean, near-zero cross-coupling** | 0.359 (-60%) |
+| 3 (widened to rule out clipping) | 304x120 @ 580,830 | 0.773 (+6%), clean -- reproduces attempt 2 | 0.564 (-37%) |
+
+**dac_x->cy is confirmed clean and reproducible** (0.77-0.85 px/count
+across two independent, differently-sized ROIs, both close to the user's
+0.73 expectation, both with near-zero cross-coupling) -- trust this number.
+**dac_y->cx remains below expectation even once clipping is ruled out**
+(0.56 unclipped vs 0.90 expected, -37%) -- since dac_x is clean and dac_y
+is the axis that lies along the streak's own long/fringed axis, the most
+likely remaining explanation is the streak/fringe shape itself biasing that
+one axis's weighted-centroid response to real motion (e.g. the fringe
+pattern's internal intensity redistributing rather than translating
+rigidly as the beam moves) -- not a flexure/actuator problem. Not fully
+resolved; would need a genuinely clean (non-fringed) spot to confirm the
+true dac_y gain.
+
+**Follow-up same session: attenuating power down further does NOT shrink or
+clean up the streak/fringe shape -- a real, useful negative result.** User's
+own hypothesis, tested directly (contrast-stretched live view watched while
+turning the attenuator down from the working ~126 peak to as dim as
+visible): the streak and its periodic fringe ripples stayed exactly as
+prominent at lower power, if anything more clearly resolved. This rules out
+saturation/blooming as the cause (attenuating down would have fixed that)
+and confirms the shape is power-independent -- consistent with real
+interference (a weak ghost reflection off an uncoated/dusty surface) or
+astigmatism/misalignment rather than an exposure-level artifact. Next real
+diagnostic, if this gets picked up again, would be checking for a stray
+reflection path (block/move one optic at a time while watching the live
+view) or a focus sweep -- not further attenuator adjustment, now a ruled-out
+lever for this specific problem.
+
+**60s static hold -- two real methodology bugs found and fixed via direct
+observation of the resulting plot, not assumed correct from the printed
+summary alone**:
+1. First run: amp_enable + the first real DAC command this session typically
+   commands a cold jump from idle (95,95) straight to (2048,2048) -- this
+   has a real multi-second mechanical settling transient (cy spiked to
+   ~60um at t=0, decaying to the steady noise floor only by ~t=8-10s), which
+   the original `hold` mode's mere 0.3s post-enable sleep completely failed
+   to wait out, baking the transient straight into the "static noise"
+   RMS/spectrum. Added `--settle-s` (default 12s) to wait out the real
+   transient before recording starts.
+2. With the settle delay added, a NEW, much smaller artifact appeared: a
+   single-frame spike in the first ~1ms of the recording (2 of 57212
+   samples). Root cause: at ~950fps, a 12s settle sleep lets >11,000 frames
+   pile up unread in the camera's internal queue; the first
+   `capture_video_frame()` call after the sleep hands back a STALE buffered
+   frame from ~12s earlier (i.e. from the exact moment of the real
+   transient), not a live one. Added a 30-frame discard-read flush right
+   after the settle sleep as the proper fix. **User's own, better
+   suggestion for the ALREADY-GOOD prior dataset**: rather than burn another
+   60+s of hardware dwell time re-running with the flush fix (which, on its
+   own live retest, actually came back WORSE -- confident detection dropped
+   to 26.8%, almost certainly from the beam drifting again during the
+   extra handling, unrelated to the fix itself) -- just truncate the
+   already-clean dataset's first few stale samples and replot. Did exactly
+   that; this is the right default move for a small (sub-20-sample)
+   contamination at the very start of an otherwise-clean long recording,
+   versus the earlier large (~10s / ~9500-sample) contamination that did
+   genuinely warrant a real rerun.
+
+**Final result, 96x72 ROI, 900us exposure, gain=50, dark-subtracted, full
+60s minus the first 11 stale-buffer samples, 2.63um/px & 1.31urad/um**:
+
+| | RMS (px) | RMS (um) | RMS (urad) |
+|---|---|---|---|
+| cx | 0.106 | 0.279 | 0.365 |
+| cy | 0.284 | 0.747 | 0.979 |
+| **combined** | -- | -- | **1.045** |
+
+Frame rate 954fps (matches the ~960fps target). Raw/plot files:
+`results/asi_flexure_hold_96x72_settled.npz`/`.png` (the good, mostly-clean
+12s-settle run) and `results/asi_flexure_hold_96x72_truncated.npz`/`.png`
+(final, first 11 samples dropped, no post-hoc hardware rerun needed) --
+`results/asi_flexure_hold_96x72_final.npz` (the flush-fix rerun that came
+back at only 26.8% confidence) is NOT representative and should not be used.
+Dark frame: `darks/dark_96x72.npy` (200-frame average, reads flat 0
+everywhere at this exposure/gain -- matches this project's own prior
+first-light finding that this camera's idle background is ~0 at low
+gain/short exposure).
+
+**State left**: hardware safely idle (`mode=open_loop amp=0 estop=0
+dac_x=95 dac_y=95`) after every single step in this long session, confirmed
+via `get_status` before and after every hardware-touching command.
+`asi_flexure_noise_test.py` (new), `fta_closed_loop_onboard_sine_test.py`'s
+SIGTERM-handler/retry-tightening fix (see the entry above, same day),
+and all `results/asi_flexure_hold_*`/`darks/dark_96x72.npy` files from this
+entry are uncommitted as of this entry. **Not yet done**: resolving the
+streak/fringe optics issue itself (cleaning didn't visibly fix it); getting
+a trustworthy dac_y->cx gain against a genuinely clean (non-fringed) spot;
+axis-2/cross-coupling noise characterization at the real operating ROI
+(only the single-axis step test and the static hold were done, no sine
+tracking at this specific 96x72/900us/gain=50 configuration).
+
+## `fta_closed_loop_onboard_sine_test.py` hung twice under faster ASI290MM telemetry — real root cause was a missing SIGTERM handler, not slow VCP retries; a faster ROI gives a modest tracking-gain win at Kp-only but loses the beam entirely once Ki is reintroduced (2026-11-25)
+
+Follow-up to the ASI290MM closed-loop sine-tracking work below: switching to
+a narrower, faster ROI (`320x240` at `roi-pos 550,570`, 5ms exposure, ~195-
+200Hz telemetry vs. the original ~74-98Hz) to see if faster sampling
+unlocks a wider stable Ki range hit two real hangs
+(`timeout 60 ... fta_closed_loop_onboard_sine_test.py`, both exit 124),
+each requiring a manual hardware rescue (`set_mode open_loop`, `set_y
+2048`, `amp_disable`) since bash's `timeout` sends SIGTERM by default and
+Python does not run `finally` blocks on a plain SIGTERM. User's explicit
+instruction: harden the script's retry logic rather than revert to the
+slower, already-safe ROI.
+
+**First hardening pass (bare `!` first in `emergency_cleanup()`, then a
+small 2-retry/0.3s-timeout budget for the rest) did NOT fix the hang** —
+retesting the identical config still timed out at 60s. Real root cause,
+found by re-deriving from first principles rather than tweaking further:
+`emergency_cleanup()` only runs inside `main()`'s `try/finally` around
+`_run_sine_test()` — but a plain SIGTERM kills the process immediately,
+with no exception to unwind the stack, so `finally` never gets a chance to
+run at all REGARDLESS of how fast its body is. The first hardening pass
+addressed "is cleanup fast once it runs," not "does cleanup ever run
+against an external kill" — two different problems.
+
+**Real fix, two parts**:
+1. Installed a `signal.signal(signal.SIGTERM, ...)` handler (raises a new
+   `_TerminatedError`) right before the serial port opens in `main()` —
+   converts an external `timeout` kill into a normal catchable Python
+   exception, which DOES unwind through `try/finally`. Also widened the
+   `try` to cover the initial `clear_estop`/`amp_enable` setup (previously
+   outside any try/finally at all), so a SIGTERM landing there is covered
+   too.
+2. Tightened `send_command()`/`send_command_timed()` defaults from
+   `reply_timeout=2.0, retries=5` (10s worst case per call) to
+   `reply_timeout=0.5, retries=3` (1.5s worst case) — the old defaults'
+   own docstring rationale ("we only ever send a handful of one-time setup
+   commands, so this doesn't need to be fast") stopped holding once this
+   script started getting retested at much higher telemetry rates: the
+   ~10-call setup phase alone could burn 60-100s of retries before ever
+   reaching `_run_sine_test`, independent of the SIGTERM issue.
+
+**Verified both fixes directly against the real failure mode**: reran the
+exact config that hung before, under a tight external timeout, confirmed
+the SIGTERM now lands as a catchable `_TerminatedError` (traceback shows
+it originating from the handler, mid-`fig.savefig()`), and confirmed via
+`get_status` immediately after that hardware came back fully idle
+(`mode=open_loop amp=0 estop=0 dac_x=95 dac_y=95`) — a clean, safe exit
+state, not the mid-excursion state (`mode=closed_loop amp=1 dac_y=2053`
+and `dac_y=2045` respectively) left behind by both original un-hardened
+hangs. A follow-up run with a more generous timeout (60s) completed
+cleanly end-to-end (exit 0, PNG saved, no external kill needed at all) —
+confirms the setup-phase retries, while non-trivial under this telemetry
+load (~20s of the ~26s total), are no longer unboundedly slow, and even if
+they were, the SIGTERM handler now makes any external kill safe.
+
+**The original motivating question — does the faster ROI unlock better Ki
+tuning — got a real, if modest/mixed, answer**: at Kp=-0.35/Ki=0
+(P-only), the faster ~195-200Hz telemetry gives tracking gain 26.5%
+(vs. 20.1% at the original ~74-98Hz rate) — a genuine, if modest,
+improvement. But reintroducing Ki=-0.7 (previously "safe but no
+improvement" at the slower rate) at this faster rate drove `dac_y` to
+~2346 and pushed the beam's telemetry coordinates to exactly the ROI's
+own corner (`tel_x=548.0, tel_y=570.0`, matching the `roi-pos`) — 0
+confident samples captured, i.e. the beam left this narrow 320x240
+window's field of view entirely, not a runaway/divergence in the
+dangerous sense (hardware came back idle on its own, no manual rescue
+needed this time). Most likely explanation: this ROI was deliberately
+narrowed to maximize fps, which also minimizes spatial margin before a
+real actuator excursion (and this camera's actuator gain is ~10x the old
+OV9281 rig's, per the already-logged flexure/coil-board history further
+below) pushes the beam out of frame — not necessarily evidence the
+control loop itself is less stable at the faster rate. **Not yet
+resolved**: whether a wider ROI at a still-faster-than-baseline rate
+exists that avoids this FOV-margin tradeoff; Kd was never reached this
+session (deferred, as before, until the ROI/rate question settled).
+Hardware left idle (`mode=open_loop amp=0 estop=0 dac_x=95 dac_y=95`)
+after every test. Hardening fixes are in the working tree, **not yet
+committed**.
+
 ## New hardware: ZWO ASI290MM Mini (USB) brought up, same LED-timing characterization repeated — real speed win confirmed, exposure ruled out as a lever (2026-11-24)
 
 A second camera, a ZWO ASI290MM Mini (USB, IMX290-based mono sensor,

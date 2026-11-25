@@ -136,12 +136,23 @@ def main():
     n_frames = 0
     n_valid = 0
     send_failures = 0
+    capture_errors = 0
     t_start = time.monotonic()
     last_print = t_start
 
     try:
         while time.monotonic() - t_start < args.duration:
-            frame = cam.capture_video_frame(timeout=2000)
+            try:
+                frame = cam.capture_video_frame(timeout=2000)
+            except asi.ZWO_Error as e:
+                # A transient USB capture timeout -- already documented as a
+                # real, occasional occurrence for this camera (see
+                # led_timing_histogram_test_asi.py's handling of the same
+                # exception). Log and keep streaming rather than crashing the
+                # whole session over one dropped frame.
+                capture_errors += 1
+                print(f"WARNING: capture error ({e}) -- {capture_errors} so far, retrying")
+                continue
             n_frames += 1
             cx, cy, valid = find_beam_centroid(frame, args.threshold)
             # Report in full-sensor-equivalent coordinates, same convention
@@ -172,7 +183,8 @@ def main():
 
     elapsed = time.monotonic() - t_start
     print(f"\nDone: {n_frames} frames in {elapsed:.1f}s ({n_frames/elapsed:.1f}/s), "
-          f"{n_valid} valid detections, {send_failures} I2C send failures.")
+          f"{n_valid} valid detections, {send_failures} I2C send failures, "
+          f"{capture_errors} capture errors.")
 
 
 if __name__ == "__main__":

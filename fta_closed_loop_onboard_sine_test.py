@@ -25,9 +25,34 @@ Usage:
 import argparse
 import math
 import re
+import signal
 import threading
 import time
 from datetime import datetime, timezone
+
+
+class _TerminatedError(Exception):
+    """Raised from a SIGTERM handler so an external kill (e.g. a bash
+    `timeout N ...` wrapper, which sends SIGTERM by default) unwinds
+    through main()'s try/finally instead of killing the process outright.
+
+    Real bug found 2026-11-25: emergency_cleanup() was hardened (bare '!'
+    first, then a small 2-retry/0.3s-timeout budget for the rest) on the
+    theory that it was too slow to run -- but a `timeout 60` kill STILL
+    hung for the full 60s afterward. Root cause: Python does not run
+    `finally` blocks on a plain SIGTERM by default -- there's no exception
+    to unwind the stack with, so the process just dies mid-instruction,
+    before emergency_cleanup (however fast) ever gets a chance to run at
+    all. Installing this handler converts SIGTERM into a normal Python
+    exception, which DOES unwind through finally -- making the
+    emergency_cleanup hardening actually effective against an external
+    timeout kill, not just against an internal exception (e.g. a lost
+    get_status reply) the way it was before.
+    """
+
+
+def _handle_sigterm(signum, frame):
+    raise _TerminatedError()
 
 import numpy as np
 import matplotlib
@@ -111,10 +136,22 @@ def find_fta_port():
     return candidates[0].device if candidates else None
 
 
-def send_command(ser, cmd, char_delay=0.02, reply_timeout=2.0, retries=5):
+def send_command(ser, cmd, char_delay=0.02, reply_timeout=0.5, retries=3):
     """Paced write (~20ms/char, this session's one proven-reliable rate
-    for single commands), with retries -- we only ever send a handful of
-    one-time setup commands here, so this doesn't need to be fast.
+    for single commands), with retries.
+
+    Defaults tightened 2026-11-25 (were reply_timeout=2.0/retries=5, a
+    10s-per-call worst case, on the theory "we only ever send a handful
+    of one-time setup commands, so this doesn't need to be fast" -- that
+    assumption broke down for real: at the ~196-330Hz telemetry rates
+    this script was retested at, the ~10-call setup phase alone could
+    burn 60-100s of retries before ever reaching _run_sine_test, let
+    alone its try/finally's (separately hardened) emergency_cleanup --
+    which also only runs on a catchable exception, so a slow setup phase
+    plus an external `timeout` kill compounded into exactly the hang this
+    session hit twice. 3 retries * 0.5s = 1.5s worst case per call now;
+    still real resilience against the documented lost-reply-under-load
+    issue, just bounded.
 
     Clears stale input right before each write (2026-08-19 fix, ported
     from fta_closed_loop_step_response_vcp.py): at the ~465Hz telemetry
@@ -139,7 +176,7 @@ def send_command(ser, cmd, char_delay=0.02, reply_timeout=2.0, retries=5):
     return None
 
 
-def send_command_timed(ser, cmd, char_delay=0.02, reply_timeout=2.0, retries=5):
+def send_command_timed(ser, cmd, char_delay=0.02, reply_timeout=0.5, retries=3):
     """Like send_command, but also returns the host-side monotonic time
     right after the last character (the trailing '\\n') of the attempt
     that actually got a reply was written.
@@ -417,22 +454,44 @@ def _reader_thread(ser, records, stop_event):
 
 
 def emergency_cleanup(ser, amp_was_enabled):
-    """Best-effort hardware-safe shutdown -- called from a finally block so
-    it runs even if get_status/an assertion raises partway through main().
-    Found necessary 2026-08-19: main() had no exception handling at all, so
-    a get_status failure (routine VCP flakiness under load, not rare) after
+    """Hardware-safe shutdown -- called from a finally block so it runs even
+    if get_status/an assertion raises partway through main(). Found
+    necessary 2026-08-19: main() had no exception handling at all, so a
+    get_status failure (routine VCP flakiness under load, not rare) after
     start_sine had already succeeded left the sine generator running twice
-    in a row, needing manual intervention both times. Each command is its
-    own try/except so one failing doesn't block the rest from being
-    attempted -- this function must never raise."""
-    for cmd in ("stop_sine", "set_mode open_loop", "set_y 95", "set_x 95"):
+    in a row, needing manual intervention both times.
+
+    Hardened 2026-11-25: the original version's only safety mechanism was
+    4-5 sequential send_command() calls, each with retries=5 and a 2s reply
+    timeout -- a worst case of 50+ seconds with NO guaranteed-fast fallback
+    if VCP replies are degraded (confirmed live, twice, at elevated
+    telemetry rates: the whole script hung past a 60s external timeout
+    while still mid-cleanup, needing a manual rescue both times since a
+    timeout-based kill sends SIGTERM, which does not let Python's own
+    `finally` blocks run). Fixed by sending the bare '!' emergency-stop
+    byte FIRST -- ISR-level, ~1 byte, no line parser/reply/retry involved
+    at all, the same mechanism this project's other FTA scripts already
+    use for genuine emergencies (e.g. fta_calibration_vcp.py's
+    KeyboardInterrupt handler). That one write is the actual safety
+    action (amp disabled, DAC held) and cannot itself hang. Everything
+    after it is just restoring a clean "ready for next test" state and is
+    now best-effort with a much smaller retry budget (2 attempts, 0.3s
+    reply timeout each -- ~0.6s worst case per command instead of 10s),
+    since the real safety guarantee already landed before any of it runs.
+    Still wrapped in its own try/except so one failing command can't block
+    the rest -- this function must never raise."""
+    try:
+        ser.write(b"!")
+    except Exception:
+        pass
+    for cmd in ("clear_estop", "stop_sine", "set_mode open_loop", "set_y 95", "set_x 95"):
         try:
-            send_command(ser, cmd)
+            send_command(ser, cmd, retries=2, reply_timeout=0.3)
         except Exception:
             pass
     if not amp_was_enabled:
         try:
-            send_command(ser, "amp_disable")
+            send_command(ser, "amp_disable", retries=2, reply_timeout=0.3)
         except Exception:
             pass
 
@@ -512,6 +571,13 @@ def main():
 
     import serial
 
+    # Must be installed before the port is even opened -- an external
+    # `timeout` kill can land at any point from here on, including during
+    # setup, not just inside _run_sine_test. See _TerminatedError's
+    # docstring for why this is required for emergency_cleanup's hardening
+    # to actually matter against an external kill.
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+
     port = args.port or find_fta_port()
     if port is None:
         print("No ST-Link serial port found.")
@@ -521,32 +587,36 @@ def main():
     time.sleep(2)
     ser.reset_input_buffer()
 
-    print(send_command(ser, "clear_estop"))
-    print(send_command(ser, "set_mode open_loop"))
+    # amp_was_enabled must exist before the try/finally below even reaches
+    # _run_sine_test -- a SIGTERM (now a catchable _TerminatedError, see
+    # above) landing anywhere from here on, including during this initial
+    # clear_estop/amp_enable setup, must still reach emergency_cleanup.
+    amp_was_enabled = False
+    try:
+        print(send_command(ser, "clear_estop"))
+        print(send_command(ser, "set_mode open_loop"))
 
-    st = get_status(ser, required=CORE_STATUS_FIELDS)
-    if st["tel_age_ms"] > 500:
-        print(f"ERR: last relayed telemetry is {st['tel_age_ms']}ms old -- nothing streaming from the Pi.")
-        ser.close()
-        raise SystemExit(1)
-
-    amp_was_enabled = bool(st["amp"])
-    if not amp_was_enabled:
-        print(send_command(ser, "amp_enable"))
         st = get_status(ser, required=CORE_STATUS_FIELDS)
-        if not st["amp"]:
-            print("ERR: amp_enable didn't take -- aborting.")
-            ser.close()
+        if st["tel_age_ms"] > 500:
+            print(f"ERR: last relayed telemetry is {st['tel_age_ms']}ms old -- nothing streaming from the Pi.")
             raise SystemExit(1)
 
-    try:
+        amp_was_enabled = bool(st["amp"])
+        if not amp_was_enabled:
+            print(send_command(ser, "amp_enable"))
+            st = get_status(ser, required=CORE_STATUS_FIELDS)
+            if not st["amp"]:
+                print("ERR: amp_enable didn't take -- aborting.")
+                raise SystemExit(1)
+
         _run_sine_test(ser, args, amp_was_enabled, duration)
     finally:
-        # Runs on ANY exit from _run_sine_test -- normal completion, a
-        # raised exception (e.g. get_status failing after start_sine
-        # already succeeded, which happened twice live this session and
-        # left the sine generator running both times with no prior
-        # exception handling at all), or a KeyboardInterrupt.
+        # Runs on ANY exit from here -- normal completion, a raised
+        # exception (e.g. get_status failing after start_sine already
+        # succeeded, which happened twice live this session and left the
+        # sine generator running both times with no prior exception
+        # handling at all), a KeyboardInterrupt, or now a SIGTERM-derived
+        # _TerminatedError from an external `timeout` kill.
         emergency_cleanup(ser, amp_was_enabled)
         ser.close()
 
@@ -607,7 +677,7 @@ def _run_sine_test(ser, args, amp_was_enabled, duration):
     # stayed set), a real state-cleanup gap found live this session.
     axis2_gt = args.axis2  # fallback: echo of the CLI arg, overridden below if get_status succeeds
     try:
-        verify_st = get_status(ser, retries=10)
+        verify_st = get_status(ser, retries=5)
         sine_confirmed = (bool(verify_st["sine"]) and verify_st["sine_freq_millihz"] == freq_millihz
                            and verify_st["sine_axis"] == axis_num)
         axis2_gt = verify_st["axis2"]
