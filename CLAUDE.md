@@ -57,6 +57,76 @@ both sides individually looking plausible. See "Nucleo firmware built,
 wiring done" below for the full firmware detail; that section's earlier
 "not yet hardware-validated" caveat is now resolved.
 
+## HANDOFF (2026-12-01, from the laptop): auto-placed ROI for `asi_flexure_noise_test.py` — PICK UP HERE ON THE PI
+
+**Context**: the user re-pasted the same 4-step protocol the 2026-11-25
+entry below already implements and ran (96x72 ROI, <=0.9ms, low gain,
+attenuator to 50-80% FS; dark-subtracted centroid; +-10 count step,
+expect 0.90 px/count dac_y->cx and 0.73 dac_x->cy; 60s hold, RMS +
+spectrum at 2.63um/px and 1.31urad/um). The laptop's clone was 3 commits
+behind, so the laptop session first (wrongly) assessed the protocol as only
+half-built. After pulling, the real state is: **all four steps exist and
+were run on 2026-11-25** (results in the entry below: 954fps, combined
+static pointing noise 1.045urad RMS; dac_x->cy 0.77-0.85 px/count, trusted;
+dac_y->cx 0.56, still 37% under expectation, blamed on the streak/fringe
+spot shape).
+
+**What the user asked for this session: the ROI should be placed
+automatically around the spot, not by hand.** Right now `locate` only
+prints a suggested `--roi-pos` (single brightest pixel in a 640x480
+window at 2000us/gain 100, minus 48,36) and every other subcommand
+requires `--roi-pos X,Y` typed in. Build the auto-placement into
+`asi_flexure_noise_test.py` (user wants it in the Pi's tool, not a separate
+laptop script):
+
+1. **Find**: full-sensor (1936x1096) grab, average a few frames, Gaussian
+   blur (~2px) before the argmax so a hot pixel can't win, require the
+   spot to clear the background (median/MAD) by a real margin, else fail
+   with a "no spot — raise power/exposure, or beam path blocked?" message
+   (the 11-25 session hit literal zero signal once from a blocked path).
+2. **Centre on the GEOMETRIC midpoint of the thresholded extent, NOT the
+   intensity-weighted centroid** — the 11-25 entry found the weighted
+   centroid clips the streak's dimmer tail hard against one edge.
+3. **Place with the actuator at the real test baseline** (amp_enable +
+   dac 2048,2048, after the settle wait), not at idle 95,95 — the spot
+   sits ~15-20px differently between the two (11-25 lesson). Since this
+   touches hardware, follow the same amp-gated/`get_status` safety
+   convention as the rest of the file.
+4. Align: width/height multiples of 8/2 (zwoasi enforces); round
+   start_x/start_y and clamp inside the sensor; read back `get_roi()` and
+   use what actually landed.
+5. **The ROI stays fixed once a run starts** — never let it follow the
+   spot mid-run, or step and hold centroids stop sharing a frame of
+   reference. Margin is fine: +-10 counts moves ~9px (cx) / ~7px (cy) vs
+   +-48 / +-36px of room in 96x72 (though the streak itself is ~99-111px
+   wide, so cx will always clip a little — see 11-25 entry).
+6. Wire it in as `--roi-pos auto` (default) on `watch`/`dark`/
+   `flexure-step`/`hold`, keeping explicit `X,Y` as an override. Print the
+   chosen ROI and the spot's offset from ROI centre. `dark` must reuse the
+   same ROI as the run it belongs to (re-placing invalidates the dark).
+7. Nice-to-have in `watch`: a key to re-centre on demand, which clears any
+   dark already taken for the old ROI.
+
+**Laptop-side draft for reference only (Windows, not in this repo)**:
+`7-element-array/POLARIS/spot_jitter_capture.py`, uncommitted on the
+laptop. It's a single-script, Windows-DLL version of the whole flow:
+blurred full-frame find -> place ROI -> live cv2 window with colour-coded
+peak % and centroid offset -> `d` dark at ROI settings (rejected if the
+beam is still visible) -> fixed-ROI timed record -> chunked vectorised
+dark-subtracted centroids -> HDF5 + RMS summary. **It predates the 11-25
+lessons**: it centres on the weighted centroid (wrong for this streak),
+places at whatever DAC state the actuator is in, and has no stale-buffer
+flush. Don't port it wholesale; the find/align/clamp logic is the only part
+worth lifting, and steps 1-4 above already describe it.
+
+**Still open from 11-25 (unchanged)**: streak/fringe spot shape (not a
+power/saturation effect; next diagnostic is a ghost-reflection hunt or a
+focus sweep); a trustworthy dac_y->cx gain needs a clean spot; no sine
+tracking yet at the 96x72/900us/gain-50 config. **Constant to sanity-check**:
+`MICRONS_PER_PIXEL = 2.63` vs the ASI290's 2.9um native pitch — fine if
+2.63 already includes the optics' magnification, but nobody has written
+down where 2.63 comes from.
+
 ## New `asi_flexure_noise_test.py` tool built for a specific user-given protocol (96x72 ROI, dark-subtract, +-10 count flexure step, 60s static-noise hold) — found the beam is a smeared/fringed streak (not a clean spot), a real ROI-centering/clipping lesson, and final clean static-pointing-noise numbers (2026-11-25, later same day)
 
 Different thread from the sine-tracking/hang-hardening work above, same day: the
