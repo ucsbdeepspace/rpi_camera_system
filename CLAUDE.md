@@ -57,6 +57,17 @@ both sides individually looking plausible. See "Nucleo firmware built,
 wiring done" below for the full firmware detail; that section's earlier
 "not yet hardware-validated" caveat is now resolved.
 
+## Hardware note: FTA amp output snubbers (recorded 2026-12-02)
+
+The voice-coil amplifier outputs (TCA0372, FTVCA board) have a **10 ohm +
+0.1uF series RC snubber** across the output. This was a hand modification and
+is **not in the R1 schematic/BOM**
+(`7-element-array/docs/Fiber Tip Voice Coil Actuator Board R1.pdf`, which
+shows the TCA0372 outputs going straight to P5). Source: a Slack message
+("added 10ohm resistor and 0.1uF cap snubber to output"); nothing in Gmail
+contradicts it. Not yet confirmed by inspecting the boards, and it isn't
+recorded whether every board/channel got it.
+
 ## HANDOFF (2026-12-01, from the laptop): auto-placed ROI for `asi_flexure_noise_test.py` — PICK UP HERE ON THE PI
 
 **Context**: the user re-pasted the same 4-step protocol the 2026-11-25
