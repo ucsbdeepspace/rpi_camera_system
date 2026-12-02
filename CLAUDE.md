@@ -59,14 +59,37 @@ wiring done" below for the full firmware detail; that section's earlier
 
 ## Hardware note: FTA amp output snubbers (recorded 2026-12-02)
 
-The voice-coil amplifier outputs (TCA0372, FTVCA board) have a **10 ohm +
-0.1uF series RC snubber** across the output. This was a hand modification and
-is **not in the R1 schematic/BOM**
+The voice-coil amplifier outputs (TCA0372, FTVCA board) are meant to have a
+**10 ohm + 0.1uF series RC snubber** across each output (corner ~160kHz).
+This was a hand modification and is **not in the R1 schematic/BOM**
 (`7-element-array/docs/Fiber Tip Voice Coil Actuator Board R1.pdf`, which
 shows the TCA0372 outputs going straight to P5). Source: a Slack message
 ("added 10ohm resistor and 0.1uF cap snubber to output"); nothing in Gmail
-contradicts it. Not yet confirmed by inspecting the boards, and it isn't
-recorded whether every board/channel got it.
+contradicts it.
+
+**Bench check (2026-12-02) found the caps were mixed.** The parts are
+old mil-spec CK05 ceramics (date code 8451): some are marked **BX104K
+(0.1uF, correct)** and some **BX101K (100pF, wrong; corner ~160MHz, so it
+does effectively nothing)**. The board on the bench had one of each, so one
+axis had no working snubber through all tuning up to this date. Resistor
+measured **10 ohm** across its pads; coil measured **1.64 ohm DC** across
+the output with the snubber in place (matches the 2.85 -> 1.6 ohm coil
+swap; the cap hides the snubber at DC, and a shorted cap would read
+~10||1.6 = 1.38 ohm).
+
+**Fixed: the 101 cap on the `dac_y` channel was replaced with a BX104K**, so
+both axes on the bench board now have 10 ohm + 0.1uF. The channel was
+identified with a camera test from the laptop (amp on at 2048/2048, step each
+DAC +-50 counts): with that coil disconnected, `dac_y` moved the spot 0.2px vs
+`dac_x` 27-76px. After resoldering (and reseating a loose coil connector,
+which caused one false "still dead" result), `dac_y` moved the spot 46.7px
+again. The spot was saturated even at 32us/gain 0, so those px figures are a
+pass/fail check, not gain measurements. **Still open**: other boards/spares
+may have 101 caps too; check before installing one. A before/after step
+response on `dac_y` hasn't been done (the snubber acts at ~160kHz, so no
+change is expected near the 37-40Hz mechanical resonance). The spot also
+moved ~176px on the sensor during the soldering, so any earlier
+`--roi-pos` values are stale.
 
 ## HANDOFF (2026-12-01, from the laptop): auto-placed ROI for `asi_flexure_noise_test.py` — PICK UP HERE ON THE PI
 

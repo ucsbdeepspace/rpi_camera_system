@@ -50,6 +50,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+# The ORIGINAL 2.85 ohm coil, correct for this 2026-08-06 dataset. The coil was
+# swapped to ~1.6 ohm on ~2026-08-27 (measured 1.64 ohm DC on 2026-12-02), so
+# the power and counts-per-amp figures here do NOT describe the current coil.
+# Don't change this constant; re-measure the voltages on the new coil instead.
 LOAD_OHMS = 2.85
 
 # DAC counts, 200..4000 step 200 (20 points) -- same grid for both axes.
