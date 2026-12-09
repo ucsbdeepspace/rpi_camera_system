@@ -723,6 +723,8 @@ static void cmd_set_notch(const char *arg);
 static void cmd_notch_off(void);
 static void cmd_set_lead(const char *arg);
 static void cmd_lead_off(void);
+static void pd_adc_init(void);
+static void cmd_read_pd(const char *arg);
 static void cmd_start_sine(const char *arg);
 static void cmd_stop_sine(void);
 static void update_sine_target(uint32_t now);
@@ -782,6 +784,11 @@ int main(void)
    * USER-CODE-protected) -- re-enable it by hand if the project is ever
    * regenerated from the .ioc. */
   MX_DAC1_Init();
+
+  /* Photodiode ADC on PA0 (A0, ADC1_IN5, the HAT's CNTRL_SIG net from the
+   * FTVCA board's SMA X1) -- same pin/channel "FTA Controller" used.
+   * Register-level, no HAL ADC driver needed. 2026-12-08. */
+  pd_adc_init();
 
   /* Arm reception of the first 8-byte packet. This is a one-shot "receive
    * exactly BEAM_PKT_LEN bytes once addressed" request, not a persistent
@@ -1755,6 +1762,10 @@ static void process_command_line(char *line)
   else if (strcmp(cmd, "clear_estop") == 0)
   {
     cmd_clear_estop();
+  }
+  else if (strcmp(cmd, "read_pd") == 0)
+  {
+    cmd_read_pd(arg);
   }
   else if (strcmp(cmd, "get_status") == 0)
   {
@@ -2975,6 +2986,100 @@ static void cmd_amp_disable(void)
 {
   amp_disable();
   send_line("OK amp_disabled\r\n");
+}
+
+/* ---- Photodiode ADC (PA0 / ADC1_IN5), added 2026-12-08 for fiber-coupling
+ * grid scans. Blocking single conversions, only ever run from a VCP command
+ * (main loop), never from an ISR. HCLK = 16MHz HSI with AHB /1, so the
+ * synchronous HCLK/1 ADC clock is legal; 640.5-cycle sampling (~41us per
+ * conversion) since the photodiode amp output is an unknown, possibly
+ * high-impedance source wired straight from the SMA. */
+static uint8_t g_pd_adc_ok = 0;
+
+static void pd_adc_init(void)
+{
+  uint32_t t0;
+
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_ADC_CLK_ENABLE();
+  GPIOA->MODER |= (3U << (0 * 2));          /* PA0 analog */
+  GPIOA->PUPDR &= ~(3U << (0 * 2));         /* no pull */
+
+  ADC1_COMMON->CCR = (ADC1_COMMON->CCR & ~ADC_CCR_CKMODE) | ADC_CCR_CKMODE_0; /* HCLK/1 */
+
+  ADC1->CR &= ~ADC_CR_DEEPPWD;
+  ADC1->CR |= ADC_CR_ADVREGEN;
+  t0 = HAL_GetTick();
+  while ((HAL_GetTick() - t0) < 2U) { }     /* tADCVREG_STUP is 20us */
+
+  ADC1->CR &= ~ADC_CR_ADCALDIF;             /* single-ended calibration */
+  ADC1->CR |= ADC_CR_ADCAL;
+  t0 = HAL_GetTick();
+  while (ADC1->CR & ADC_CR_ADCAL)
+  {
+    if ((HAL_GetTick() - t0) > 10U) return; /* leave g_pd_adc_ok = 0 */
+  }
+  for (volatile int i = 0; i < 16; i++) { } /* >=4 ADC clocks before ADEN */
+
+  ADC1->CFGR  = ADC_CFGR_OVRMOD;            /* 12-bit, right-aligned, single, sw trigger */
+  ADC1->SMPR1 = (7U << ADC_SMPR1_SMP5_Pos); /* 640.5 cycles on IN5 */
+  ADC1->SQR1  = (5U << ADC_SQR1_SQ1_Pos);   /* L=0 (1 conversion), SQ1 = IN5 */
+
+  ADC1->ISR = ADC_ISR_ADRDY;
+  ADC1->CR |= ADC_CR_ADEN;
+  t0 = HAL_GetTick();
+  while (!(ADC1->ISR & ADC_ISR_ADRDY))
+  {
+    if ((HAL_GetTick() - t0) > 10U) return;
+  }
+  ADC1->ISR = ADC_ISR_ADRDY;
+  g_pd_adc_ok = 1;
+}
+
+/* read_pd [n]: average n (1-1024, default 64) conversions (~41us each), reply
+ * "OK pd_mean=1234.567 pd_min=1200 pd_max=1260 n=64" (raw 12-bit counts,
+ * 0-4095 = 0-3.3V). */
+static void cmd_read_pd(const char *arg)
+{
+  char     line[96];
+  uint32_t n = 64, sum = 0, mn = 0xFFFF, mx = 0, i, t0, v;
+
+  if (!g_pd_adc_ok)
+  {
+    send_line("ERR pd adc not ready\r\n");
+    return;
+  }
+  if (arg != NULL && arg[0] != '\0')
+  {
+    long req = strtol(arg, NULL, 10);
+    if (req < 1) req = 1;
+    if (req > 1024) req = 1024;
+    n = (uint32_t)req;
+  }
+  for (i = 0; i < n; i++)
+  {
+    ADC1->CR |= ADC_CR_ADSTART;
+    t0 = HAL_GetTick();
+    while (!(ADC1->ISR & ADC_ISR_EOC))
+    {
+      if ((HAL_GetTick() - t0) > 5U)
+      {
+        send_line("ERR pd adc timeout\r\n");
+        return;
+      }
+    }
+    v = ADC1->DR & 0xFFFU;                  /* reading DR clears EOC */
+    sum += v;
+    if (v < mn) mn = v;
+    if (v > mx) mx = v;
+  }
+  {
+    uint32_t mean_milli = (uint32_t)(((uint64_t)sum * 1000U) / n);
+    snprintf(line, sizeof(line), "OK pd_mean=%lu.%03lu pd_min=%lu pd_max=%lu n=%lu\r\n",
+             (unsigned long)(mean_milli / 1000U), (unsigned long)(mean_milli % 1000U),
+             (unsigned long)mn, (unsigned long)mx, (unsigned long)n);
+  }
+  send_line(line);
 }
 
 static void cmd_clear_estop(void)

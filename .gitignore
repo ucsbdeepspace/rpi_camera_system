@@ -26,3 +26,6 @@ nucleo_firmware/*/*.map
 nucleo_firmware/*/*.list
 nucleo_firmware/*/*.su
 nucleo_firmware/*/*.cyclo
+
+# Pi-side command-line firmware build (nucleo_firmware/pi_build/Makefile)
+nucleo_firmware/pi_build/build/

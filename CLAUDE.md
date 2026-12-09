@@ -91,6 +91,92 @@ change is expected near the 37-40Hz mechanical resonance). The spot also
 moved ~176px on the sensor during the soldering, so any earlier
 `--roi-pos` values are stale.
 
+## Two-sided T/RX setup: RX fiber + actuator replaced, T-side photodiode grid scan finds the coupling peak (2026-12-08)
+
+**Bench is now two-sided**, both sides on this Pi's USB, each with its own
+amp board + Nucleo:
+
+| side | ST-Link serial | firmware | role in this test |
+|---|---|---|---|
+| **T** | `066FFF515152827187153930` | `camera_centroid_receiver` + `read_pd` (this repo) | steers; its PA0 reads the RX photodiode |
+| RX | `066AFF343433464757215042` | `pcap-baseline` (pcap sibling repo; `pcap=fail`, no sensor) | idle, not driven |
+
+`/dev/ttyACMn` numbering changes on replug -- always open by
+`/dev/serial/by-id/...<serial>-if01`. The RX side got a new actuator and
+fiber; the RX fiber goes to a photodiode whose amp output comes in on the T
+actuator board's SMA X1 -> `CNTRL_SIG` -> HAT P2-4 -> **Nucleo A0 = PA0 =
+ADC1_IN5** (same pin/channel "FTA Controller" used; confirmed from
+`7-element-array` firmware + `FTVCA_NUCLEO_HAT_R2.pdf` +
+`Fiber Tip Voice Coil Actuator Board R1.pdf`). **No buffer/clamp on that
+path -- the photodiode amp output must stay within 0-3.3V.** T was
+identified by the user unplugging RX (two "T" wiggle tests had actually
+driven RX).
+
+**Firmware: `read_pd [n]`** added to `camera_centroid_receiver` (register-
+level ADC1, no HAL ADC driver; HCLK/1 = 16MHz, 640.5-cycle sampling, ~41us
+per conversion; n=1-1024, default 64). Reply: `OK pd_mean=1234.567
+pd_min=1200 pd_max=1260 n=64`, raw 12-bit counts. ADC validated by
+temporarily pointing it at PA4 (DAC x): read 497/2045/3487/91 for
+setpoints 500/2048/3500/95. Nothing else changed.
+
+**Built and flashed from the Pi** (first time -- no CubeIDE):
+`nucleo_firmware/pi_build/Makefile` (`make`, then `make flash
+SERIAL=<serial>`; arm-none-eabi-gcc 14.2, -O2; backs up the board's flash
+to `build/backup_<serial>.bin` first). Pre-`read_pd` T image is also in
+the session scratchpad only.
+
+**SAFETY -- flashing made the T actuator flail.** After the SWD write
+the L432 booted into the **ROM bootloader** (pc=0x1fff....) because
+`FLASH_SR.PEMPTY` (0x40022010 bit 17) was still set; it sat there ~1.5min.
+In the bootloader (and while halted by `reset halt`) PA12 amp-enable and the
+DAC pins float; `AMP_EN` drives the amp supply regulators' EN, so the amp
+can power up with floating inputs. The user saw the actuator flail and
+unplugged it. Fix: clear PEMPTY (write 1 to bit 17) + reset -- the
+Makefile's `flash` target now does this. **Rules: unplug the actuator (or
+kill amp power) before flashing any Nucleo; plug back in only after a
+heartbeat shows `amp=0`.** After replug it sat quiet with amp off.
+
+**`fta_pd_grid_scan.py`** (new): open_loop `set_x`/`set_y` only, every move
+microstepped (`--ramp-step` 20 counts, ~3ms each), raster order (all rows
++x), amp enabled only after both axes are at 2048, `read_pd` at each point.
+Aborts and returns to idle if T resets (uptime goes backwards) or the
+amp drops out; SIGINT/SIGTERM-safe cleanup (ramp to 2048,2048 ->
+`amp_disable` -> 95,95, `!` estop byte if cleanup fails). Modes:
+default coarse 1650-2450 step 100 (~6s), `--center X,Y --span S --step s`
+fine, `--single-step`, `--dry-run`. Saves `results/fta_pd_grid_scan_<tag>_<time>.npz/.png`.
+**User expects scans to take seconds** (the old firmware `grid_scan` did) --
+first version took ~50s because `serial.read(512)` blocked for its full
+timeout on every command; fixed with `read(in_waiting)`.
+
+**Signal-level lesson**: the photodiode read a hard 0 everywhere at first.
+With the input fiber butted straight onto the photodiode it read only
+~19 counts (~16mV) -- the path works but power was tiny. User reworked
+the cladding-mode-stripper connectors and turned the attenuator way up;
+then the coarse scan found a single saturated point.
+
+**Result** (T DAC; `results/fta_pd_grid_scan_fine_20261208T160316.*`, step 20):
+clean single peak, **centre dac_x ~1745, dac_y ~2348** (3x3 saturated block
+centred (1750,2350); weighted centre (1744,2346)); >half-scale extent
+~60-80 counts per axis, zero beyond ~+-100 counts. **Saturated at 4095** --
+attenuate and re-scan for the true peak shape. Peak is ~300 counts off zero
+on each axis (~0.75mm at ~2.5um/count) -- fine for range, but if T should
+work around 2048 the RX fiber needs that much mechanical shift.
+**Hysteresis seen**: the coarse scan put the hit at x=1650 (the first point
+after a 2450->1650 row return) where the fine scan reads 0 -- an ~80-100
+count direction-reversal shift. Approach from one direction when peaking.
+
+**Viewers used** (scratchpad, not committed): an on-screen cv2 `read_pd`
+readout, and `asi_flexure_noise_test.py watch --roi-pos 0,0 --width 1936
+--height 1096 --scale 1`. **Don't use `watch`'s default `--roi-pos auto`
+on this bench**: it enables an amp and drives whichever ST-Link
+`find_fta_port()` sees first, which may be RX.
+
+**State left**: T idle (`mode=open_loop amp=0 estop=0 dac_x=95 dac_y=95`),
+RX untouched by everything after the identification wiggles.
+**Not done**: unsaturated re-scan; whether to shift the RX fiber toward T's
+zero; `find_fta_port()` in `asi_flexure_noise_test.py` should take a serial
+filter now that two boards are attached.
+
 ## HANDOFF (2026-12-01, from the laptop): auto-placed ROI for `asi_flexure_noise_test.py` — PICK UP HERE ON THE PI
 
 **Context**: the user re-pasted the same 4-step protocol the 2026-11-25
@@ -9421,6 +9507,9 @@ boot-order assumption entirely rather than adding a second special case.
   centroid precision in the wire's `s16` field — the Nucleo firmware
   (outside this repo) must divide by `POSITION_SCALE` to match, not yet
   done. See "gains built-in full-speed I2C streaming" above.
+- `fta_pd_grid_scan.py` — T-side DAC grid scan reading the RX photodiode
+  via the T Nucleo's `read_pd` (PA0); ramped, raster, reset/amp-dropout
+  aborts, safe cleanup. See the 2026-12-08 two-sided T/RX entry.
 - `fta_calibration.py` — sweeps the FTA over a grid of DAC setpoints via
   the (separate, USB-serial-driven) "FTA Controller" Nucleo's own
   `grid_scan` command, pairs each sampled point with a camera centroid,
