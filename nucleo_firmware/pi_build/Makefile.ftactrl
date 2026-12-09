@@ -23,3 +23,14 @@ $(BUILD)/%.o: $(SRC)/%.s ; @mkdir -p $(dir $@); arm-none-eabi-gcc $(CPU) -x asse
 $(BUILD)/fw.elf: $(OBJ) ; arm-none-eabi-g++ $(LDFLAGS) $^ -o $@ -lm; arm-none-eabi-size $@
 $(BUILD)/fw.bin: $(BUILD)/fw.elf ; arm-none-eabi-objcopy -O binary $< $@
 clean: ; rm -rf $(BUILD)
+# PEMPTY (FLASH_SR bit 17) left set -> the L432 boots the ROM bootloader with the amp pins
+# floating. FLASH_SR writes are ignored while the flash is locked: unlock (KEYR) first.
+# SRC must not contain spaces (symlink the "FTA Controller" folder).
+flash: $(BUILD)/fw.bin
+	@test -n "$(SERIAL)" || (echo "usage: make -f Makefile.ftactrl flash SRC=... SERIAL=<st-link serial>"; exit 1)
+	st-flash --serial $(SERIAL) read $(BUILD)/backup_$(SERIAL).bin 0x08000000 0x40000
+	st-flash --serial $(SERIAL) write $(BUILD)/fw.bin 0x08000000
+	openocd -f interface/stlink.cfg -c "adapter serial $(SERIAL)" -f target/stm32l4x.cfg \
+	  -c init -c "reset halt" -c "mww 0x40022008 0x45670123" -c "mww 0x40022008 0xCDEF89AB" \
+	  -c "mww 0x40022010 0x00020000" -c "mdw 0x40022010 1" -c "reset run" -c "sleep 300" -c halt -c "reg pc" -c resume -c shutdown
+.PHONY: all clean flash

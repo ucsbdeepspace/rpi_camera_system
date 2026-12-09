@@ -27,7 +27,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "t_fta_controller"))
 from acquire_track import TLink, T_PORT, BAUD, grid_scan, ramp, lockin_setup, DD_COLS  # noqa: E402
 from map_rx_to_t import RX, RX_PORT, RX_GAINS, OUT_LIMIT, fit  # noqa: E402
-from track_circle import load_M, RES  # noqa: E402
+from track_circle import load_M, RES, gn_apply, GN_DEFAULTS  # noqa: E402
 
 
 def rot(phi_deg):
@@ -75,6 +75,8 @@ def main():
         done["clean"] = True
         t.estop()
         t.cmd("stop", 0.1)
+        for c in GN_DEFAULTS:
+            t.cmd(c, 0.05)
         t.cmd("set_roi 95 95 4000 4000", 0.05)
         st = t.status()
         if st:
@@ -145,6 +147,7 @@ def main():
         ramp(t, 2048, 2048, px - 40, py + 40)
         ramp(t, px - 40, py + 40, px, py, step=10)
         lockin_setup(t, a)
+        gn_apply(t, [], log)
         t.cmd("set_x %d" % px, 0.01)
         t.cmd("set_y %d" % py, 0.01)
         t.send("dither_start")

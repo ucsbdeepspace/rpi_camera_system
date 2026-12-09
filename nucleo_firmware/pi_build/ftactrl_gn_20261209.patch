@@ -1,0 +1,375 @@
+--- a/FTA Controller/Core/Src/main.c
++++ b/FTA Controller/Core/Src/main.c
+@@ -86,7 +86,21 @@
+ static float ctrl_u_limit = 1.0f;     // clamp per-cycle delta in DAC counts
+ 
+ 
+-static uint8_t g_set_point_float = 1;   // 1 = new behavior, 0 = old quantized behavior
++static uint8_t g_set_point_float = 1;
++// ---- 2026-12-09 (rpi_camera_system bench): gradient conditioning + sliding update.
++// All default OFF -> original behaviour. Commands: gn_bias, gn_bias_on, gn_norm, gn_ay,
++// gn_slide, gn_cfg (see process_command).
++static uint8_t gn_bias_on = 0;                 // A -= c0A + kA*mean ; B -= c0B + kB*mean
++static float   gn_c0A = 0.0f, gn_kA = 0.0f, gn_c0B = 0.0f, gn_kB = 0.0f;
++static uint8_t gn_norm_on = 0;                 // (A,B) /= (mean - bg); below floor -> no beam
++static float   gn_bg = 0.0f, gn_floor = 50.0f;
++static float   gn_ay = 1.0f;                   // y dither amplitude = lockin_a * gn_ay
++static uint8_t gn_slide = 0;                   // 1: gradient step every sample (1-cycle window)
++#define GN_RING 64                        // sliding mode needs lockin_N <= 64
++static float   gn_rC[GN_RING], gn_rS[GN_RING], gn_r1[GN_RING];
++static float   gn_sC = 0.0f, gn_sS = 0.0f, gn_s1 = 0.0f;
++static uint32_t gn_idx = 0, gn_fill = 0;
++static volatile uint32_t gn_nobeam_cnt = 0;   // 1 = new behavior, 0 = old quantized behavior
+ static float g_setpoint_x = 0.0f;
+ static float g_setpoint_y = 0.0f;
+ 
+@@ -1403,6 +1417,20 @@
+ 
+ // Function to process received commands/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+ /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
++// newlib-nano's sscanf has no %f: parse up to max floats with strtod (2026-12-09)
++static int gn_parse_floats(const char *p, float *out, int max)
++{
++    int n = 0;
++    while (n < max) {
++        char *end;
++        double v = strtod(p, &end);
++        if (end == p) break;
++        out[n++] = (float)v;
++        p = end;
++    }
++    return n;
++}
++
+ void process_command(const char* cmd) {
+     char trimmed_cmd[BUFFER_SIZE];
+     strncpy(trimmed_cmd, cmd, BUFFER_SIZE - 1);
+@@ -1411,6 +1439,50 @@
+     char *newline = strpbrk(trimmed_cmd, "\r\n");
+     if (newline) *newline = '\0';
+ 
++    // ---- 2026-12-09 gradient conditioning / sliding update (gn_*) ----
++    if (strncmp(trimmed_cmd, "gn_", 3) == 0) {
++        char tx_buf[200];
++        const char *c = trimmed_cmd;
++        float f[4] = {0};
++        int n = 0;
++        if (strncmp(c, "gn_bias_on", 10) == 0) {
++            if (gn_parse_floats(c + 10, f, 1) == 1) gn_bias_on = (f[0] != 0.0f);
++        } else if (strncmp(c, "gn_bias", 7) == 0) {
++            n = gn_parse_floats(c + 7, f, 4);
++            if (n == 4) { gn_c0A = f[0]; gn_kA = f[1]; gn_c0B = f[2]; gn_kB = f[3]; }
++            else { snprintf(tx_buf, sizeof(tx_buf), "ERR: usage gn_bias c0A kA c0B kB\n");
++                   HAL_UART_Transmit(&huart2, (uint8_t*)tx_buf, strlen(tx_buf), 1000); return; }
++        } else if (strncmp(c, "gn_norm", 7) == 0) {
++            n = gn_parse_floats(c + 7, f, 3);
++            if (n >= 1) gn_norm_on = (f[0] != 0.0f);
++            if (n >= 2) gn_bg = f[1];
++            if (n >= 3) gn_floor = (f[2] < 1.0f) ? 1.0f : f[2];
++        } else if (strncmp(c, "gn_ay", 5) == 0) {
++            if (gn_parse_floats(c + 5, f, 1) == 1) gn_ay = clampf_local(f[0], 0.0f, 20.0f);
++        } else if (strncmp(c, "gn_slide", 8) == 0) {
++            if (gn_parse_floats(c + 8, f, 1) == 1) {
++                if (controller_mode == 1) {
++                    snprintf(tx_buf, sizeof(tx_buf), "ERR: gn_slide only while stopped\n");
++                    HAL_UART_Transmit(&huart2, (uint8_t*)tx_buf, strlen(tx_buf), 1000); return;
++                }
++                if (f[0] != 0.0f && lockin_N > GN_RING) {
++                    snprintf(tx_buf, sizeof(tx_buf), "ERR: gn_slide needs N <= %d\n", GN_RING);
++                    HAL_UART_Transmit(&huart2, (uint8_t*)tx_buf, strlen(tx_buf), 1000); return;
++                }
++                gn_slide = (f[0] != 0.0f);
++            }
++        } else if (strncmp(c, "gn_cfg", 6) != 0) {
++            snprintf(tx_buf, sizeof(tx_buf), "ERR: gn_bias|gn_bias_on|gn_norm|gn_ay|gn_slide|gn_cfg\n");
++            HAL_UART_Transmit(&huart2, (uint8_t*)tx_buf, strlen(tx_buf), 1000); return;
++        }
++        snprintf(tx_buf, sizeof(tx_buf),
++                 "gn: bias_on=%u c0A=%.4f kA=%.6f c0B=%.4f kB=%.6f norm_on=%u bg=%.1f floor=%.1f ay=%.3f slide=%u nobeam=%lu\n",
++                 gn_bias_on, gn_c0A, gn_kA, gn_c0B, gn_kB, gn_norm_on, gn_bg, gn_floor, gn_ay, gn_slide,
++                 (unsigned long)gn_nobeam_cnt);
++        HAL_UART_Transmit(&huart2, (uint8_t*)tx_buf, strlen(tx_buf), 1000);
++        return;
++    }
++
+ //    if (strcmp(trimmed_cmd, "get_serial_number") == 0) {
+  {
+      char tx_buf[128];
+@@ -3008,6 +3080,9 @@
+ 
+     p_cnt = 0; p_sum = 0; p_sum2 = 0;
+ 
++    gn_sC = gn_sS = gn_s1 = 0.0f;
++    gn_idx = 0; gn_fill = 0;
++
+     control_reset_state();
+ }
+ 
+@@ -3047,104 +3122,23 @@
+     }
+ }
+ 
+-void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
+-
+-		if (htim == &htim2) {
+-		    if (emergency_stop_requested) {
+-		        controller_mode = 0;
+-		        stop_requested = 1;
+-		        emergency_stop_latched = 1;
+-
+-		        // Do not UART print here.
+-		        // Do not do blocking HAL_UART_Transmit here.
+-		        return;
+-		    }
+-
+-			uint32_t isr_start_cycles = DWT->CYCCNT;
+-
+-			// Mode 0: Idle mode
+-			if (controller_mode == 0) {
+-					// Standby; do nothing.
+-				}
+-
+-			// Mode 7: Path follow (1 tick = 1 point)
+-			if (controller_mode == MODE_PATH_FOLLOW && path_follow_len >= 1) {
+-			    uint32_t i = path_follow_idx;
+-			    if (i >= path_follow_len) i = 0;
+-
+-			    uint16_t x = path_buf[i].x;
+-			    uint16_t y = path_buf[i].y;
+-
+-			    // Write DAC directly (fast) + keep x_center/y_center coherent
+-			    x_center = x;
+-			    y_center = y;
+-			    write_x_cmd_from_float((int)x);
+-			    write_y_cmd_from_float((int)y);
+-
+-			    i++;
+-			    if (i >= path_follow_len) i = 0;
+-			    path_follow_idx = i;
+-			}
+-
+-			// Mode 1: Lock-in
+-			if (controller_mode == 1) {
+-			    // 1) Command smooth circle about center
+-                float ux = g_setpoint_x + lockin_a * lockin_c;
+-                float uy = g_setpoint_y + lockin_a * lockin_s;
+-				write_x_cmd_from_float(ux);
+-				write_y_cmd_from_float(uy);
+-
+-
+-			    // 2) Sample photodiode
+-				uint16_t Su16 = (uint16_t)read_ADC_fast_u12();
+-				float S = (float)Su16;
+-
+-			    // accumulate for telemetry window
+-			    p_cnt++;
+-			    p_sum  += (uint64_t)Su16;
+-			    p_sum2 += (uint64_t)Su16 * (uint64_t)Su16;
+-
+-			    // 3) Accumulate correlation over one cycle
+-			    lockin_sumC += S * lockin_c;
+-			    lockin_sumS += S * lockin_s;
+-			    lockin_sum1 += S;
+-
+-			    // 4) Advance phase by exactly Δ = 2π/N (phasor rotation)
+-			    float c_new = lockin_c * lockin_cD - lockin_s * lockin_sD;
+-			    float s_new = lockin_s * lockin_cD + lockin_c * lockin_sD;
+-			    lockin_c = c_new;
+-			    lockin_s = s_new;
+-
+-			    if ((lockin_tick & 1023u) == 0u) {
+-			        float r2 = lockin_c*lockin_c + lockin_s*lockin_s;
+-			        if (r2 > 1e-12f) {
+-			            float invr = 1.0f / sqrtf(r2);
+-			            lockin_c *= invr;
+-			            lockin_s *= invr;
+-			        }
+-			    }
+-
+-
+-			    lockin_phase_i++;
+-			    lockin_tick++;
+-
+-			    // 5) Once per full cycle (N samples): compute gradient + update center
+-			    if (lockin_phase_i >= lockin_N) {
+-
+-			        //float xc_min = (float)roi_x_min, xc_max = (float)roi_x_max;
+-			        //float yc_min = (float)roi_y_min, yc_max = (float)roi_y_max;
+-			    	float xc_min = 95.0f,   xc_max = 4000.0f;
+-			    	float yc_min = 95.0f,   yc_max = 4000.0f;
+-
+-			        // First-harmonic coefficients
+-			        float scale = 2.0f / (float)lockin_N;
+-			        float A = scale * lockin_sumC;
+-			        float B = scale * lockin_sumS;
+-
+-			        // Save last full-circle gradient (pre-phi) for telemetry
+-			        lockin_A_prev = A;
+-			        lockin_B_prev = B;
+ 
++// Gradient (pre-phi A, B and the window mean) -> phase rotation, EMA, control step.
++// Body moved verbatim from the once-per-cycle path (2026-12-09) so the sliding-window
++// path can share it; with gn_* off the cycle path behaves exactly as before.
++static void lockin_grad_step(float A, float B, float cycle_mean)
++{
++    if (gn_bias_on) {
++        A -= gn_c0A + gn_kA * cycle_mean;
++        B -= gn_c0B + gn_kB * cycle_mean;
++    }
++    if (gn_norm_on) {
++        float d = cycle_mean - gn_bg;
++        if (d < gn_floor) { A = 0.0f; B = 0.0f; gn_nobeam_cnt++; }
++        else { float inv = 1.0f / d; A *= inv; B *= inv; }
++    }
++    float xc_min = 95.0f,   xc_max = 4000.0f;
++    float yc_min = 95.0f,   yc_max = 4000.0f;
+ 			        // Phase compensation (rotate by phi)
+ 			        float Ap = lockin_cP * A - lockin_sP * B;
+ 			        float Bp = lockin_sP * A + lockin_cP * B;
+@@ -3168,7 +3162,7 @@
+ 			            // If the cycle mean is below ascent_thresh the beam is absent;
+ 			            // zero gxf/gyf immediately so stale EMA memory cannot keep
+ 			            // driving the setpoint after the beam has moved away.
+-			            float cycle_mean = lockin_sum1 / (float)lockin_N;
++			            /* cycle_mean passed in */
+ 			            if (cycle_mean >= (float)ascent_thresh) {
+ 			                gxf = (1.0f - lockin_beta) * gxf + lockin_beta * Ap;
+ 			                gyf = (1.0f - lockin_beta) * gyf + lockin_beta * Bp;
+@@ -3247,6 +3241,137 @@
+ 
+ 			            sync_lockin_center_from_setpoint();
+ 			            			        }
++}
++
++void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
++
++		if (htim == &htim2) {
++		    if (emergency_stop_requested) {
++		        controller_mode = 0;
++		        stop_requested = 1;
++		        emergency_stop_latched = 1;
++
++		        // Do not UART print here.
++		        // Do not do blocking HAL_UART_Transmit here.
++		        return;
++		    }
++
++			uint32_t isr_start_cycles = DWT->CYCCNT;
++
++			// Mode 0: Idle mode
++			if (controller_mode == 0) {
++					// Standby; do nothing.
++				}
++
++			// Mode 7: Path follow (1 tick = 1 point)
++			if (controller_mode == MODE_PATH_FOLLOW && path_follow_len >= 1) {
++			    uint32_t i = path_follow_idx;
++			    if (i >= path_follow_len) i = 0;
++
++			    uint16_t x = path_buf[i].x;
++			    uint16_t y = path_buf[i].y;
++
++			    // Write DAC directly (fast) + keep x_center/y_center coherent
++			    x_center = x;
++			    y_center = y;
++			    write_x_cmd_from_float((int)x);
++			    write_y_cmd_from_float((int)y);
++
++			    i++;
++			    if (i >= path_follow_len) i = 0;
++			    path_follow_idx = i;
++			}
++
++			// Mode 1: Lock-in
++			if (controller_mode == 1) {
++			    // 1) Command smooth circle about center
++                float ux = g_setpoint_x + lockin_a * lockin_c;
++                float uy = g_setpoint_y + lockin_a * gn_ay * lockin_s;
++				write_x_cmd_from_float(ux);
++				write_y_cmd_from_float(uy);
++
++
++			    // 2) Sample photodiode
++				uint16_t Su16 = (uint16_t)read_ADC_fast_u12();
++				float S = (float)Su16;
++
++			    // accumulate for telemetry window
++			    p_cnt++;
++			    p_sum  += (uint64_t)Su16;
++			    p_sum2 += (uint64_t)Su16 * (uint64_t)Su16;
++
++			    // 3) Accumulate correlation over one cycle
++			    lockin_sumC += S * lockin_c;
++			    lockin_sumS += S * lockin_s;
++			    lockin_sum1 += S;
++
++			    if (gn_slide && lockin_N <= GN_RING) {
++			        float pC = S * lockin_c, pS = S * lockin_s;
++			        uint32_t Nw = lockin_N;
++			        gn_sC += pC - gn_rC[gn_idx];
++			        gn_sS += pS - gn_rS[gn_idx];
++			        gn_s1 += S  - gn_r1[gn_idx];
++			        gn_rC[gn_idx] = pC; gn_rS[gn_idx] = pS; gn_r1[gn_idx] = S;
++			        if (++gn_idx >= Nw) {
++			            gn_idx = 0;
++			            // re-sum once per window so float error cannot accumulate
++			            float a = 0.0f, b = 0.0f, m = 0.0f;
++			            for (uint32_t k = 0; k < Nw; k++) { a += gn_rC[k]; b += gn_rS[k]; m += gn_r1[k]; }
++			            gn_sC = a; gn_sS = b; gn_s1 = m;
++			        }
++			        if (gn_fill < Nw) {
++			            gn_fill++;
++			            if (gn_fill == Nw) {          // ring now holds exactly one window
++			                float a = 0.0f, b = 0.0f, m = 0.0f;
++			                for (uint32_t k = 0; k < Nw; k++) { a += gn_rC[k]; b += gn_rS[k]; m += gn_r1[k]; }
++			                gn_sC = a; gn_sS = b; gn_s1 = m;
++			            }
++			        }
++			        if (gn_fill >= Nw) {
++			            float sc = 2.0f / (float)Nw;
++			            lockin_grad_step(sc * gn_sC, sc * gn_sS, gn_s1 / (float)Nw);
++			        }
++			    }
++
++			    // 4) Advance phase by exactly Δ = 2π/N (phasor rotation)
++			    float c_new = lockin_c * lockin_cD - lockin_s * lockin_sD;
++			    float s_new = lockin_s * lockin_cD + lockin_c * lockin_sD;
++			    lockin_c = c_new;
++			    lockin_s = s_new;
++
++			    if ((lockin_tick & 1023u) == 0u) {
++			        float r2 = lockin_c*lockin_c + lockin_s*lockin_s;
++			        if (r2 > 1e-12f) {
++			            float invr = 1.0f / sqrtf(r2);
++			            lockin_c *= invr;
++			            lockin_s *= invr;
++			        }
++			    }
++
++
++			    lockin_phase_i++;
++			    lockin_tick++;
++
++			    // 5) Once per full cycle (N samples): compute gradient + update center
++			    if (lockin_phase_i >= lockin_N) {
++
++			        //float xc_min = (float)roi_x_min, xc_max = (float)roi_x_max;
++			        //float yc_min = (float)roi_y_min, yc_max = (float)roi_y_max;
++			    	float xc_min = 95.0f,   xc_max = 4000.0f;
++			    	float yc_min = 95.0f,   yc_max = 4000.0f;
++
++			        // First-harmonic coefficients
++			        float scale = 2.0f / (float)lockin_N;
++			        float A = scale * lockin_sumC;
++			        float B = scale * lockin_sumS;
++
++			        // Save last full-circle gradient (pre-phi) for telemetry
++			        lockin_A_prev = A;
++			        lockin_B_prev = B;
++
++			        if (!gn_slide || lockin_N > GN_RING) {
++			            lockin_grad_step(A, B, lockin_sum1 / (float)lockin_N);
++			        }
+ 
+ 			            			        // Reset accumulators for next cycle
+ 			            			        lockin_sumC = 0.0f;

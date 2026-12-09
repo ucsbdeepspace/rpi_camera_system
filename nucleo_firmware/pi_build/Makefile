@@ -32,5 +32,5 @@ flash: $(BUILD)/fw.bin
 	st-flash --serial $(SERIAL) read $(BUILD)/backup_$(SERIAL).bin 0x08000000 0x40000
 	st-flash --serial $(SERIAL) write $(BUILD)/fw.bin 0x08000000
 	openocd -f interface/stlink.cfg -c "adapter serial $(SERIAL)" -f target/stm32l4x.cfg \
-	  -c init -c "reset halt" -c "mww 0x40022010 0x00020000" -c "mdw 0x40022010 1" -c "reset run" -c shutdown
+	  -c init -c "reset halt" -c "mww 0x40022008 0x45670123" -c "mww 0x40022008 0xCDEF89AB" -c "mww 0x40022010 0x00020000" -c "mdw 0x40022010 1" -c "reset run" -c shutdown
 .PHONY: all clean flash

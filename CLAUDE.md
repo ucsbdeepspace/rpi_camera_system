@@ -91,14 +91,28 @@ change is expected near the 37-40Hz mechanical resonance). The spot also
 moved ~176px on the sensor during the soldering, so any earlier
 `--roi-pos` values are stale.
 
-## T tracks the RX circle with the dither/ascent lock-in: RX->T map, static baseline, gain/phi sweeps, dither-shape matrix, power bias in A (2026-12-09, afternoon)
+## T tracks the RX circle with the dither/ascent lock-in: RX->T map, gain/phi sweeps, gn_* firmware, and the real problem -- x->y dither crosstalk makes the lock-in unable to tell x from y (2026-12-09, afternoon/evening)
 
 Builds on the RX section below (same boards, same RX gains, ROM + 0x0D=00). Photodiode
 re-wired through the HAT to T's PA0. All scripts open both boards by serial-id and clean
-up both on exit/SIGINT/SIGTERM (T: `!`, stop, full ROI, ramp to 2048, amp off; RX: open
-loop, 2048, amp off). **Every run left both boards idle, amp off, DACs 2048.**
+up both on exit/SIGINT/SIGTERM (T: `!`, stop, gn_* defaults, full ROI, ramp to 2048, amp
+off; RX: open loop, 2048, amp off). **Every run left both boards idle, amp off, DACs 2048.**
 
-### Scripts (new)
+### Corrections to the first version of this entry (commit f78ae5f)
+
+- **The lock-in updates once per dither cycle = fd = 200/s, not fd/N = 25/s.** `dd` is
+  sent every Fs/20 = 80 samples = 10 updates. (So `ctrl_u_limit` 10 allows ~100 counts per
+  dd line, and the "unexplained 2 counts/line steps" were 10 small updates. Beta 0.1 EMA
+  is ~50 ms, not 0.4 s.) Position scoring from `dd` is still limited to <= ~5 Hz.
+- **There is no power bias in A.** During the lock A, B ~ 0 and power ~1700, above the
+  scanned P0 (~1580). The "-0.0087 P" fit came from drift moving the frozen operating
+  point off-peak over the 100 s measurement plus the Gaussian tail at large offsets.
+- **The lock is not off-peak; the scan's fitted centre is shifted** by hysteresis
+  (`grid_scan` samples on the downward y pass). Lock power / P0 = 1.03-1.12 every run.
+- The frozen-T phi ~160 result and the closed-loop phi 123 result conflicted because the
+  axes are nearly collinear in the A-B plane (below), not because of hysteresis.
+
+### Scripts
 
 - `t_fta_controller/acquire_track.py` -- grid scan -> approach the peak -> lock-in; loss
   (mean < bg + 0.15 contrast for 5 dd) -> spiral (`adc_stream_start 1`) -> rescan; `SimT`
@@ -110,10 +124,17 @@ loop, 2048, amp off). **Every run left both boards idle, amp off, DACs 2048.**
   helper class (`RX`: threaded telemetry reader, rail watch) used by the others.
 - `rx_pmw/track_circle.py` -- scan, RX hold, rescan, lock, then RX circles at `--freqs`;
   logs T `dd` + RX telemetry with host time; scores T centre vs the beam path (M x
-  measured RX) and lock-in power vs a "static" Gaussian prediction. `--static` = lock,
-  then park T (amp on, no dither) and read raw PD through the circles. `--kp-x/--kp-y`.
-- `rx_pmw/dither_shape.py` -- lock, freeze (kp=0, dither on), step RX to known offsets,
-  fit lock-in A,B vs beam offset (with a power term).
+  measured RX) and lock-in power vs a "static" Gaussian prediction (that prediction uses
+  the scan centre, so it's biased by the scan hysteresis -- prefer P/P0). `--static` =
+  lock, then park T (amp on, no dither) and read raw PD. `--kp-x/--kp-y`; `--tcmd` passes
+  raw T commands; **`gn_apply` resets every gn_* to default, applies the requested ones,
+  reads `gn_cfg` back and refuses to dither on a mismatch** (gn_* persist between runs).
+- `t_fta_controller/dither_phase.py` -- **the measurement to trust**: lock, freeze
+  (kp 0), step T's own centre +-5 (set_x/set_y move the lock-in centre live), 0.6 s
+  dwells bracketed by centre dwells, re-lock between repeats -> response matrix Mt
+  (raw A,B per T count), per-axis angles, R(phi)(-Mt) cross/diag, gn_mat candidate.
+  +-10 offsets are asymmetric/noisy (actuator hysteresis) -- use +-5.
+- `rx_pmw/dither_shape.py` -- older RX-offset version (4 s dwells; drift-contaminated).
 - `rx_pmw/hold_check.py <label>` -- per-segment spread/steps/power for a track_circle run.
 
 ### Findings
@@ -123,23 +144,8 @@ loop, 2048, amp off). **Every run left both boards idle, amp off, DACs 2048.**
   3.07 along T **x**. A 10-count (79 um) RX circle = T ellipse ~31 x 20 counts (spot 1/e^2
   radii ~48 x 34) -> untracked power dips to ~0.58 of locked.
 - **T drifts in x ~0.6 counts/s** (centre scans 1659->1679 over 33 s, RX idle): T side.
-- **Lock-in rate**: dd 20/s (fd 200 / N 8 ~ 25 updates/s). Position tracking is only
-  meaningful <= ~5 Hz; 10 Hz is Nyquist, 20 Hz aliases to DC (T wanders ~17 counts rms).
 - **Static baseline** (T parked, raw PD): 0.47-0.49 of hold power at 1-10 Hz, 0.58 at 20.
-  Measured lower than the Gaussian prediction (~0.55-0.6): the spot isn't Gaussian.
-- **GUI defaults (phi 123, kp 0.05) barely track**: 1 Hz gain 0.33/0.42, 85/39 deg lag;
-  >=2 Hz T hardly moves. Not the step cap: kp x |gradient| ~0.25-1 count/update, under
-  `ctrl_u_limit` 2 (raising it to 5 changed nothing). Loop gain + beta 0.1 EMA lag.
-- **Dither-shape matrix** (`dither_shape_20261209T134715`, kp frozen at 0 after locking):
-  - **A has a bias proportional to power: A ~ +4.7 - 0.0087 P** (B none). The loop can
-    only settle where the true gradient cancels it, so **the lock sits ~10-35 counts on
-    the +x side of the scanned peak** (seen in every run). Cause unknown (non-lateral
-    dither motion / lopsided spot / a little DAC->ADC crosstalk for the constant).
-  - With the bias removed, G (raw A,B per T count; cols x,y) = [[-0.134, 0.044],
-    [-0.062, -0.191]] -> R(phi) G is cleanest at phi ~160 (cross/diag 0.11 vs 0.81 at 123).
-  - **But closed-loop tracking contradicts it** (below): the frozen-T matrix doesn't
-    predict tracking. Best guess: actuator hysteresis (20-40 counts, 12-08) changes the
-    dither's effective phase once the centre moves. Not tested.
+- **GUI defaults (phi 123, kp 0.05) barely track**: 1 Hz gain 0.33/0.42, 85/39 deg lag.
 - **Tracking sweep, 1-2 Hz circles** (`track_circle_*_s1_*`, `*_s2_*`; logs in
   `results/track_circle_sweep_20261209/`). Power = median lock-in mean / scanned peak P0
   (lock alone reads ~1.03-1.12; static ~0.58):
@@ -147,31 +153,77 @@ loop, 2048, amp off). **Every run left both boards idle, amp off, DACs 2048.**
   | phi | kp | 1 Hz P/P0 | 2 Hz P/P0 | notes |
   |---|---|---|---|---|
   | **123** | **0.15** | **0.73, 0.73, 0.69** | 0.68, 0.61, 0.63 | best, repeatable; y gain ~0.9-1.07 at 23-26 deg, x 0.6-0.85 at 52-68 deg |
-  | 123 | 0.20 | 0.50 | 0.60 | that run locked 35 counts off-peak |
+  | 123 | 0.20 | 0.50 | 0.60 | |
   | 123 | 0.25 | 0.70 | 0.60 | x lags >100 deg |
-  | 140 | 0.15 / 0.20 | 0.63 / 0.65 | 0.64 / 0.61 | locks nearest the peak (+4..+9 in x) |
+  | 140 | 0.15 / 0.20 | 0.63 / 0.65 | 0.64 / 0.61 | |
   | 140 | 0.25 | **0.02** | 0.02 | lost the beam (track_circle has no reacquire) |
   | 160 | 0.05-0.15 (kp_x 1.3x) | 0.46-0.54 | 0.52-0.56 | at/below static |
   | 105 | 0.20 | 0.68 | 0.51 | **limit cycle at rest after the circles, +-10 counts, ~2.7 Hz** |
 
-  At 1 Hz the best tracking recovers ~0.73 vs ~0.58 static; at 2 Hz nothing beats ~0.68.
-  kp ~0.25 is the edge (beam loss at phi 140; the 12-08 sim says ~0.15/cycle). Run-to-run
-  spread is large because the lock point itself wanders (the A bias + drift).
-- Firmware facts checked: setpoints are float (`g_set_point_float` = 1, no rounding
-  deadband); dd A,B are pre-phi; mode 1 step = clamp(kp * EMA(R(phi)(A,B)), +-ctrl_u_limit).
-  **Unexplained**: tracking logs show ~2 counts/dd-line steps, larger than kp x |A,B|
-  predicts.
+  Later in the day (beam moved: scan peak y ~2205-2221) phi 123 kp 0.15 gave 0.61-0.65 at
+  1 Hz, 0.52-0.55 at 2 Hz. kp ~0.25 is the edge.
+- **The real problem -- the lock-in can barely tell x from y** (`dither_phase_*`,
+  2026-12-09 ~14:40-14:50). With x = a cos, y = a sin, a T offset in x shows up in (A, B)
+  at ~0-10 deg, but a T offset in y shows up at ~140-160 deg -- mostly in A, nearly
+  antiparallel to x, instead of 90 deg away. Driving y harder (`gn_ay`) rotates it back:
+
+  | gn_ay | x col | y col | off from 90 deg | y A-part | y B-part | best phi (cross/diag) |
+  |---|---|---|---|---|---|---|
+  | 1 | -4 deg, 0.47 | 140 deg, 0.75 | 54 | -0.57 | 0.49 | 140 (0.42) |
+  | 2 | 8 deg, 0.67 | 125 deg, 0.91 | 26 | -0.52 | 0.75 | 160 (0.24) |
+  | 3 | 4 deg, 0.61 | 118 deg, 1.54 | 24 | -0.71 | 1.36 | **160 (0.18)** |
+
+  (A,B per T count of offset, at lock power ~1700, a 20, fd 200, N 8.) The A-part of the y
+  response is constant (~-0.6) while the B-part scales with gn_ay: **the y motion at
+  200 Hz is dominated by crosstalk from the x drive** (in phase with x), because y's own
+  response at 200 Hz is weak (12-08: a_eff y 0.16-0.34 vs x 0.74-0.96). The tip traces a
+  thin tilted ellipse. This is why every phi traded x against y, why frozen-T said phi 160
+  but tracking preferred 123 (at gn_ay 1, 123 and 140 are similarly bad), and why
+  normalisation threw a y error into x (below). gn_ay 3 cost no lock power (~1700).
+- **Normalisation (gn_norm) alone: holds a clean lock (power 1764, the best of the day)
+  but loses the beam on the first disturbance** -- the circle's start step moved the beam
+  ~20 counts in T y; the y gradient (mostly in A at gn_ay 1) drove T 115 counts in -x in
+  0.15 s while 1/P grew as power fell; the floor then froze T. The raw loop survives the
+  same misdirection because its step shrinks with power.
+
+### Firmware: FTA Controller + gn_* (flashed on T 2026-12-09 ~14:24)
+
+`nucleo_firmware/pi_build/ftactrl_gn_20261209.patch` on the 7-element-array
+fix-serial-drops @868192b "FTA Controller" source; image
+`nucleo_firmware/builds/T_ftactrl_gn_20261209.bin`; pre-change image
+`nucleo_firmware/backups/T_ftactrl_868192b_before_gn_20261209.bin`. All off by default
+(identical behaviour; checked by a tracking run). Commands (each replies with `gn: ...`):
+`gn_bias c0A kA c0B kB` + `gn_bias_on 0|1` (A -= c0A + kA*mean; **not needed -- see
+corrections**), `gn_norm on bg floor` ((A,B) /= (mean - bg); below floor -> no step),
+`gn_ay f` (y dither amplitude = a*f), `gn_slide 0|1` (gradient step every sample from a
+sliding one-cycle window; only while stopped; N <= 64), `gn_cfg`. The gradient->step code
+was moved verbatim into `lockin_grad_step()`. Notes: newlib-nano `sscanf` has no `%f`
+(first build silently ignored every value -- T ran away at kp 150; now `strtod`);
+`set_ascent_thresh`'s reply has no newline, so the next reply is glued onto it; RAM is
+tight (48 KB, ~4.4 KB left for the stack; ring kept at 64). ISR worst case ~4500-10500
+cycles at 32 MHz (SYSCLK is MSI 4 MHz -> PLL 32 MHz; the L432 can do 80) vs 20000 per
+sample at Fs 1600.
+
+**Flashing: `FLASH_SR` writes are ignored while the flash is locked, so the PEMPTY clear
+needs a KEYR unlock first** -- without it T booted the ROM bootloader (amp pins floating)
+after the first flash today. Both Makefiles' flash targets now unlock, clear, reset, and
+print the PC (0x08... = running, 0x1fff... = bootloader). SRC paths must not contain
+spaces (symlink "FTA Controller").
 
 ### Next
 
-1. **Firmware (T, flash with the actuator unplugged), behind a switch defaulting off**:
-   subtract the A power bias (A - (c0 + k P)), then normalise the gradient by power
-   (step independent of beam power; the 12-08 idea -- normalising alone leaves a constant
-   bias of ~-0.0087). Then repeat phi 123/140, kp 0.15-0.2, on vs off.
-2. Faster lock-in updates (smaller N / higher fd) for 5-20 Hz; reacquire in track_circle.
-3. Find the source of the A bias (dither-amplitude test) and the step-size mismatch.
+1. **Track with gn_ay 3, phi 160, kp_y ~0.4 kp_x** (R(160)(-Mt) diag 0.59 x / 1.52 y),
+   sweep overall gain; then add gn_norm (with a safer normaliser -- divide by
+   max(P - bg, P_ref) and cap the step) once the axes are decoupled.
+2. Firmware `gn_mat` (full 2x2 in place of the phi rotation, from dither_phase's Mt) and/or
+   cancel the x->y crosstalk in the drive (y cmd += c * a cos) -- if phi + gn_ay isn't
+   enough.
+3. Bandwidth: fd 400 (doubles the update rate, halves the estimate delay; needs ~4x
+   amplitude above the ~40 Hz resonance, y even more), sliding window, beta; reacquire in
+   track_circle; T's ~40 Hz resonance is the end limit (notch).
 
-**State left:** T and RX idle, amp off, DACs 2048; RX sensor ROM with 0x0D=00.
+**State left:** T and RX idle, amp off, DACs 2048, gn_* at defaults; RX sensor ROM with
+0x0D=00.
 
 ## RX PMW3389 brought up through the new HAT; closed-loop RX circles 1-20 Hz on the new actuator, as a known perturbation for T-side tracking (2026-12-09) -- plus the 12-08 afternoon (FTA Controller on T, lock-in, cladding stripper)
 
@@ -179,7 +231,7 @@ loop, 2048, amp off). **Every run left both boards idle, amp off, DACs 2048.**
 
 | side | serial | firmware | role |
 |---|---|---|---|
-| **T** | `066FFF515152827187153930` | **FTA Controller** (7-element-array `fix-serial-drops-during-dither` @868192b) | steering, photodiode on PA0, dither/ascent lock-in |
+| **T** | `066FFF515152827187153930` | **FTA Controller** (7-element-array `fix-serial-drops-during-dither` @868192b) **+ gn_* patch since 12-09 14:24** (see the entry above) | steering, photodiode on PA0, dither/ascent lock-in |
 | **RX** | `066AFF343433464757215042` | **PMW firmware** (`pmw3360_position_control` @2aecbe1) | closed-loop circles on its PMW3389 |
 
 Both 460800 baud. Pre-change flash images: `nucleo_firmware/backups/`

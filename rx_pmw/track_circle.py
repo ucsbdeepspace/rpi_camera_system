@@ -48,6 +48,70 @@ def load_M():
     raise RuntimeError("no map_rx_to_t result with M -- run map_rx_to_t.py first")
 
 
+GN_DEFAULTS = ["gn_bias 0 0 0 0", "gn_bias_on 0", "gn_norm 0 0 50", "gn_ay 1", "gn_slide 0"]
+
+
+def gn_apply(t, tcmds, log):
+    """gn_* settings persist on T between runs: reset all to defaults, apply tcmds, verify.
+    Returns False (and sends nothing) on firmware without gn_*."""
+    def gn_seen(secs):
+        end = time.time() + secs
+        while time.time() < end:
+            if any("gn: " in ln for ln in t.lines(0.1)):
+                return True
+        return False
+
+    t.drain(0.3)                       # let earlier replies (lock-in setup) drain first
+    t.send("gn_cfg")
+    if not gn_seen(1.0):
+        if any(c.startswith("gn_") for c in tcmds):
+            raise RuntimeError("gn_* requested but T has no gn_cfg")
+        return False
+    for c in GN_DEFAULTS + list(tcmds):
+        t.send(c)
+        for ln in t.lines(0.15):
+            if "ERR" in ln:
+                raise RuntimeError("T rejected %r: %s" % (c, ln.strip()))
+    check_gn(t, [c for c in tcmds if c.startswith("gn_")], log)
+    return True
+
+
+def check_gn(t, tcmds, log):
+    """Read gn_cfg back and refuse to dither unless every requested gn_* value took."""
+    want = dict(bias_on=0.0, c0A=0.0, kA=0.0, c0B=0.0, kB=0.0, norm_on=0.0, bg=0.0, floor=50.0,
+                ay=1.0, slide=0.0)                      # firmware defaults = GN_DEFAULTS below
+    for c in tcmds:
+        w = c.split()
+        v = [float(x) for x in w[1:]]
+        if w[0] == "gn_bias_on":
+            want["bias_on"] = float(v[0] != 0)
+        elif w[0] == "gn_bias":
+            want.update(c0A=v[0], kA=v[1], c0B=v[2], kB=v[3])
+        elif w[0] == "gn_norm":
+            want["norm_on"] = float(v[0] != 0)
+            if len(v) > 1:
+                want["bg"] = v[1]
+            if len(v) > 2:
+                want["floor"] = v[2]
+        elif w[0] == "gn_ay":
+            want["ay"] = v[0]
+        elif w[0] == "gn_slide":
+            want["slide"] = float(v[0] != 0)
+    t.send("gn_cfg")
+    got = None
+    end = time.time() + 1.0
+    while got is None and time.time() < end:
+        for ln in t.lines(0.1):
+            if "gn: " in ln:      # some FTA replies lack a newline, so gn: can be glued on
+                got = dict(kv.split("=") for kv in ln[ln.index("gn: ") + 4:].split())
+    if got is None:
+        raise RuntimeError("no gn_cfg reply (firmware without gn_*?)")
+    log("T gn_cfg: %s" % " ".join("%s=%s" % kv for kv in got.items()))
+    for k, v in want.items():
+        if abs(float(got[k]) - v) > 1e-6 + 1e-3 * abs(v):
+            raise RuntimeError("gn %s is %s, wanted %g -- not dithering" % (k, got[k], v))
+
+
 def sinefit(t, v, f):
     A = np.c_[np.sin(2 * np.pi * f * t), np.cos(2 * np.pi * f * t), np.ones_like(t), t - t.mean()]
     c = np.linalg.lstsq(A, v, rcond=None)[0]
@@ -77,6 +141,9 @@ def main():
     ap.add_argument("--max-delta", type=float, default=2)
     ap.add_argument("--grad-thresh", type=int, default=1)
     ap.add_argument("--label", default="")
+    ap.add_argument("--tcmd", action="append", default=[],
+                    help="raw T command sent after the lock-in setup, before dither_start (repeatable), "
+                         "e.g. --tcmd 'gn_bias 4.65 -0.0087 0 0' --tcmd 'gn_bias_on 1'")
     ap.add_argument("--static", action="store_true",
                     help="lock, then park T at the lock centre (amp on, no dither) and read raw "
                          "photodiode power (adc_stream_start 1) through the circles")
@@ -106,6 +173,8 @@ def main():
         t.estop()
         t.cmd("stop", 0.1)
         t.cmd("adc_stream_stop", 0.05)
+        for c in GN_DEFAULTS:
+            t.cmd(c, 0.05)
         t.cmd("set_roi 95 95 4000 4000", 0.05)
         st = t.status()
         if st:
@@ -192,6 +261,7 @@ def main():
             t.cmd("set_kp_x %g" % a.kp_x, 0.02)
         if a.kp_y is not None:
             t.cmd("set_kp_y %g" % a.kp_y, 0.02)
+        gn_apply(t, a.tcmd, log)
         t.cmd("set_x %d" % px, 0.01)
         t.cmd("set_y %d" % py, 0.01)
         t.send("dither_start")
