@@ -91,6 +91,88 @@ change is expected near the 37-40Hz mechanical resonance). The spot also
 moved ~176px on the sensor during the soldering, so any earlier
 `--roi-pos` values are stale.
 
+## T tracks the RX circle with the dither/ascent lock-in: RX->T map, static baseline, gain/phi sweeps, dither-shape matrix, power bias in A (2026-12-09, afternoon)
+
+Builds on the RX section below (same boards, same RX gains, ROM + 0x0D=00). Photodiode
+re-wired through the HAT to T's PA0. All scripts open both boards by serial-id and clean
+up both on exit/SIGINT/SIGTERM (T: `!`, stop, full ROI, ramp to 2048, amp off; RX: open
+loop, 2048, amp off). **Every run left both boards idle, amp off, DACs 2048.**
+
+### Scripts (new)
+
+- `t_fta_controller/acquire_track.py` -- grid scan -> approach the peak -> lock-in; loss
+  (mean < bg + 0.15 contrast for 5 dd) -> spiral (`adc_stream_start 1`) -> rescan; `SimT`
+  simulator. **`grid_scan` leaves its window as the `set_x`/`set_y` ROI clamp** -- restore
+  `set_roi 95 95 4000 4000` after it, or `set_x 2048` silently parks at the window edge
+  with the amp on (found and fixed here).
+- `rx_pmw/map_rx_to_t.py` -- RX closed-loop hold at C/+-10 per axis, T scan + Gaussian
+  fit at each (C between offsets to cancel drift) -> matrix M. Also holds the shared RX
+  helper class (`RX`: threaded telemetry reader, rail watch) used by the others.
+- `rx_pmw/track_circle.py` -- scan, RX hold, rescan, lock, then RX circles at `--freqs`;
+  logs T `dd` + RX telemetry with host time; scores T centre vs the beam path (M x
+  measured RX) and lock-in power vs a "static" Gaussian prediction. `--static` = lock,
+  then park T (amp on, no dither) and read raw PD through the circles. `--kp-x/--kp-y`.
+- `rx_pmw/dither_shape.py` -- lock, freeze (kp=0, dither on), step RX to known offsets,
+  fit lock-in A,B vs beam offset (with a power term).
+- `rx_pmw/hold_check.py <label>` -- per-segment spread/steps/power for a track_circle run.
+
+### Findings
+
+- **RX->T map** (`map_rx_to_t_20261209T132826`): axes swapped, ~no cross:
+  RX sensor X ("rx") 1.98 T counts/ROM count along T **y**; sensor Y ("ry", `pmw_axis y -`)
+  3.07 along T **x**. A 10-count (79 um) RX circle = T ellipse ~31 x 20 counts (spot 1/e^2
+  radii ~48 x 34) -> untracked power dips to ~0.58 of locked.
+- **T drifts in x ~0.6 counts/s** (centre scans 1659->1679 over 33 s, RX idle): T side.
+- **Lock-in rate**: dd 20/s (fd 200 / N 8 ~ 25 updates/s). Position tracking is only
+  meaningful <= ~5 Hz; 10 Hz is Nyquist, 20 Hz aliases to DC (T wanders ~17 counts rms).
+- **Static baseline** (T parked, raw PD): 0.47-0.49 of hold power at 1-10 Hz, 0.58 at 20.
+  Measured lower than the Gaussian prediction (~0.55-0.6): the spot isn't Gaussian.
+- **GUI defaults (phi 123, kp 0.05) barely track**: 1 Hz gain 0.33/0.42, 85/39 deg lag;
+  >=2 Hz T hardly moves. Not the step cap: kp x |gradient| ~0.25-1 count/update, under
+  `ctrl_u_limit` 2 (raising it to 5 changed nothing). Loop gain + beta 0.1 EMA lag.
+- **Dither-shape matrix** (`dither_shape_20261209T134715`, kp frozen at 0 after locking):
+  - **A has a bias proportional to power: A ~ +4.7 - 0.0087 P** (B none). The loop can
+    only settle where the true gradient cancels it, so **the lock sits ~10-35 counts on
+    the +x side of the scanned peak** (seen in every run). Cause unknown (non-lateral
+    dither motion / lopsided spot / a little DAC->ADC crosstalk for the constant).
+  - With the bias removed, G (raw A,B per T count; cols x,y) = [[-0.134, 0.044],
+    [-0.062, -0.191]] -> R(phi) G is cleanest at phi ~160 (cross/diag 0.11 vs 0.81 at 123).
+  - **But closed-loop tracking contradicts it** (below): the frozen-T matrix doesn't
+    predict tracking. Best guess: actuator hysteresis (20-40 counts, 12-08) changes the
+    dither's effective phase once the centre moves. Not tested.
+- **Tracking sweep, 1-2 Hz circles** (`track_circle_*_s1_*`, `*_s2_*`; logs in
+  `results/track_circle_sweep_20261209/`). Power = median lock-in mean / scanned peak P0
+  (lock alone reads ~1.03-1.12; static ~0.58):
+
+  | phi | kp | 1 Hz P/P0 | 2 Hz P/P0 | notes |
+  |---|---|---|---|---|
+  | **123** | **0.15** | **0.73, 0.73, 0.69** | 0.68, 0.61, 0.63 | best, repeatable; y gain ~0.9-1.07 at 23-26 deg, x 0.6-0.85 at 52-68 deg |
+  | 123 | 0.20 | 0.50 | 0.60 | that run locked 35 counts off-peak |
+  | 123 | 0.25 | 0.70 | 0.60 | x lags >100 deg |
+  | 140 | 0.15 / 0.20 | 0.63 / 0.65 | 0.64 / 0.61 | locks nearest the peak (+4..+9 in x) |
+  | 140 | 0.25 | **0.02** | 0.02 | lost the beam (track_circle has no reacquire) |
+  | 160 | 0.05-0.15 (kp_x 1.3x) | 0.46-0.54 | 0.52-0.56 | at/below static |
+  | 105 | 0.20 | 0.68 | 0.51 | **limit cycle at rest after the circles, +-10 counts, ~2.7 Hz** |
+
+  At 1 Hz the best tracking recovers ~0.73 vs ~0.58 static; at 2 Hz nothing beats ~0.68.
+  kp ~0.25 is the edge (beam loss at phi 140; the 12-08 sim says ~0.15/cycle). Run-to-run
+  spread is large because the lock point itself wanders (the A bias + drift).
+- Firmware facts checked: setpoints are float (`g_set_point_float` = 1, no rounding
+  deadband); dd A,B are pre-phi; mode 1 step = clamp(kp * EMA(R(phi)(A,B)), +-ctrl_u_limit).
+  **Unexplained**: tracking logs show ~2 counts/dd-line steps, larger than kp x |A,B|
+  predicts.
+
+### Next
+
+1. **Firmware (T, flash with the actuator unplugged), behind a switch defaulting off**:
+   subtract the A power bias (A - (c0 + k P)), then normalise the gradient by power
+   (step independent of beam power; the 12-08 idea -- normalising alone leaves a constant
+   bias of ~-0.0087). Then repeat phi 123/140, kp 0.15-0.2, on vs off.
+2. Faster lock-in updates (smaller N / higher fd) for 5-20 Hz; reacquire in track_circle.
+3. Find the source of the A bias (dither-amplitude test) and the step-size mismatch.
+
+**State left:** T and RX idle, amp off, DACs 2048; RX sensor ROM with 0x0D=00.
+
 ## RX PMW3389 brought up through the new HAT; closed-loop RX circles 1-20 Hz on the new actuator, as a known perturbation for T-side tracking (2026-12-09) -- plus the 12-08 afternoon (FTA Controller on T, lock-in, cladding stripper)
 
 **Board state now (supersedes the firmware column in the 12-08 table below):**

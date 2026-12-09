@@ -1,0 +1,57 @@
+== s2_p123_k015_r1
+baseline: T lock (1685.0,2190.0), power 1589, dd rate 20.0/s
+    1 |  30.4 /  20.3  |  0.60/  68    |  1.07/  26    |   0.71    |   0.67      | 13.8 / 15.7
+    2 |  30.3 /  21.0  |  0.04/-108    |  0.61/  52    |   0.59    |   0.66      |  4.8 /  9.3
+  hold        0 Hz: xc sd 1.2 yc sd 0.6  |dxc| max 1 |dyc| max 1  power med 1589 min 1581
+  circle      1 Hz: xc sd 13.8 yc sd 15.7  |dxc| max 14 |dyc| max 12  power med 1130 min 770
+  circle      2 Hz: xc sd 4.8 yc sd 9.3  |dxc| max 9 |dyc| max 11  power med 941 min 522
+  hold_end    0 Hz: xc sd 0.4 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1662 min 1656
+== s2_p123_k020_r1
+baseline: T lock (1709.0,2173.0), power 1360, dd rate 20.2/s
+    1 |  30.4 /  20.3  |  0.64/-138    |  0.68/  10    |   0.55    |   0.97      | 45.7 / 17.3
+    2 |  30.3 /  20.9  |  0.41/ 171    |  0.76/  38    |   0.67    |   0.96      | 18.5 / 14.5
+  hold        0 Hz: xc sd 1.0 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1360 min 1353
+  circle      1 Hz: xc sd 45.7 yc sd 17.3  |dxc| max 44 |dyc| max 16  power med 750 min 27
+  circle      2 Hz: xc sd 18.5 yc sd 14.5  |dxc| max 30 |dyc| max 19  power med 910 min 101
+  hold_end    0 Hz: xc sd 0.6 yc sd 0.2  |dxc| max 1 |dyc| max 1  power med 1606 min 1593
+== s2_p123_k025_r1
+baseline: T lock (1691.0,2186.0), power 1596, dd rate 20.2/s
+    1 |  30.5 /  20.3  |  0.31/ 102    |  1.09/  -5    |   0.68    |   0.59      | 36.2 / 17.1
+    2 |  30.3 /  20.9  |  0.77/-108    |  0.86/  30    |   0.58    |   0.58      | 37.8 / 16.0
+  hold        0 Hz: xc sd 1.1 yc sd 0.5  |dxc| max 2 |dyc| max 1  power med 1596 min 1589
+  circle      1 Hz: xc sd 36.2 yc sd 17.1  |dxc| max 49 |dyc| max 19  power med 1082 min 27
+  circle      2 Hz: xc sd 37.8 yc sd 16.0  |dxc| max 51 |dyc| max 24  power med 925 min 27
+  hold_end    0 Hz: xc sd 1.2 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1107 min 1104
+== s2_p140_k015_r1
+baseline: T lock (1686.0,2175.0), power 1639, dd rate 20.2/s
+    1 |  30.4 /  20.3  |  0.92/  55    |  0.91/  45    |   0.58    |   0.59      | 20.2 / 13.3
+    2 |  30.3 /  21.0  |  0.13/ 140    |  0.56/  48    |   0.58    |   0.59      |  4.5 /  8.5
+  hold        0 Hz: xc sd 1.1 yc sd 0.3  |dxc| max 1 |dyc| max 1  power med 1639 min 1629
+  circle      1 Hz: xc sd 20.2 yc sd 13.3  |dxc| max 14 |dyc| max 11  power med 951 min 683
+  circle      2 Hz: xc sd 4.5 yc sd 8.5  |dxc| max 9 |dyc| max 9  power med 956 min 552
+  hold_end    0 Hz: xc sd 0.8 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1710 min 1698
+== s2_p140_k020_r1
+baseline: T lock (1683.0,2174.0), power 1634, dd rate 20.2/s
+    1 |  30.4 /  20.3  |  0.98/  51    |  0.85/  31    |   0.61    |   0.60      | 22.2 / 13.1
+    2 |  30.3 /  20.9  |  0.34/ 140    |  0.69/  39    |   0.57    |   0.59      |  8.1 / 10.3
+  hold        0 Hz: xc sd 1.3 yc sd 0.3  |dxc| max 1 |dyc| max 1  power med 1634 min 1626
+  circle      1 Hz: xc sd 22.2 yc sd 13.1  |dxc| max 25 |dyc| max 18  power med 990 min 505
+  circle      2 Hz: xc sd 8.1 yc sd 10.3  |dxc| max 15 |dyc| max 13  power med 928 min 564
+  hold_end    0 Hz: xc sd 0.4 yc sd 0.4  |dxc| max 1 |dyc| max 1  power med 1600 min 1593
+== s2_p140_k025_r1
+baseline: T lock (1690.0,2181.0), power 1662, dd rate 20.0/s
+    1 |  30.5 /  20.3  |  0.00/ -93    |  0.01/   0    |   0.02    |   0.55      |  2.0 /  0.5
+    2 |  30.3 /  21.0  |  0.01/-129    |  0.00/-138    |   0.02    |   0.54      |  3.1 /  1.0
+  hold        0 Hz: xc sd 0.7 yc sd 1.3  |dxc| max 1 |dyc| max 1  power med 1662 min 1652
+  circle      1 Hz: xc sd 2.0 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 27 min 27
+  circle      2 Hz: xc sd 3.1 yc sd 1.0  |dxc| max 1 |dyc| max 1  power med 27 min 27
+  hold_end    0 Hz: xc sd 0.9 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 27 min 27
+== s2_p123_k015_r2
+baseline: T lock (1696.0,2185.0), power 1637, dd rate 20.2/s
+    1 |  30.4 /  20.3  |  0.85/  52    |  0.88/  23    |   0.66    |   0.51      | 18.9 / 12.8
+    2 |  30.3 /  20.9  |  0.02/  41    |  0.60/  47    |   0.60    |   0.50      |  3.2 /  8.9
+  hold        0 Hz: xc sd 0.6 yc sd 0.7  |dxc| max 1 |dyc| max 1  power med 1637 min 1615
+  circle      1 Hz: xc sd 18.9 yc sd 12.8  |dxc| max 13 |dyc| max 9  power med 1079 min 802
+  circle      2 Hz: xc sd 3.2 yc sd 8.9  |dxc| max 8 |dyc| max 10  power med 986 min 574
+  hold_end    0 Hz: xc sd 1.3 yc sd 3.5  |dxc| max 1 |dyc| max 1  power med 1690 min 1639
+hold unsteady -- stopping sweep
