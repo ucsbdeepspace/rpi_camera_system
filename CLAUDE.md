@@ -91,6 +91,136 @@ change is expected near the 37-40Hz mechanical resonance). The spot also
 moved ~176px on the sensor during the soldering, so any earlier
 `--roi-pos` values are stale.
 
+## RX PMW3389 brought up through the new HAT; closed-loop RX circles 1-20 Hz on the new actuator, as a known perturbation for T-side tracking (2026-12-09) -- plus the 12-08 afternoon (FTA Controller on T, lock-in, cladding stripper)
+
+**Board state now (supersedes the firmware column in the 12-08 table below):**
+
+| side | serial | firmware | role |
+|---|---|---|---|
+| **T** | `066FFF515152827187153930` | **FTA Controller** (7-element-array `fix-serial-drops-during-dither` @868192b) | steering, photodiode on PA0, dither/ascent lock-in |
+| **RX** | `066AFF343433464757215042` | **PMW firmware** (`pmw3360_position_control` @2aecbe1) | closed-loop circles on its PMW3389 |
+
+Both 460800 baud. Pre-change flash images: `nucleo_firmware/backups/`
+(`T_before_read_pd_20261208`, `T_camera_centroid_receiver_read_pd_before_ftactrl_20261208`,
+`RX_pcap-baseline_before_pmw_20261209`). Restore with `st-flash --serial <s> write
+<bin> 0x08000000`, then the PEMPTY clear (see the Makefile). **Unplug the actuator
+before any flash** (12-08 flail).
+
+### Where the context lives (read before touching either board)
+
+- **T-side dither/lock-in:** `7-element-array` repo (`ucsbdeepspace`), branches
+  `lock_in_2` / `fix-serial-drops-during-dither` -- its CLAUDE.md and
+  `docs/2026-12-02 beacon tracking handoff.md` are authoritative (sim in
+  `sim/beacon_lockin/`, GUI `FTA_GUI_PID.py`). On 12-08 we lost time re-deriving
+  what was already there -- look there first.
+- **RX sensor:** `~/sibling_repos/pmw3360_position_control` (tools, firmware, the
+  whole bring-up/tuning history) and `~/sibling_repos/pcap_position_control` (HAT pin
+  map, SB16/SB18).
+- FTA Controller built on the Pi with `nucleo_firmware/pi_build/Makefile.ftactrl`
+  (`SRC=` the clone's "FTA Controller" folder; -O0 -g3 -DDEBUG + float printf, as their
+  Debug config).
+
+### 12-08 afternoon, T side (FTA Controller) -- what was learned
+
+- Protocol: `get_status` -> `status:mode,x,y,amp,drv,uptime_ms,adc_stale,adc_total,
+  isr_overrun,isr_max_cycles,cmdq_dropped`. `grid_scan x1 y1 x2 y2` (+
+  `set_grid_step_size N`) prints `SD adc x y` per point (sampled on the downward y pass),
+  turns the amp on at the current DAC and off at the end, ~1.9 s for 256 points; it
+  also sets the ROI `set_x`/`set_y` clamp to. The lock-in setpoint clamp is 95-4000,
+  not that ROI. `stop` halts the dither but does **not** disable the amp; a bare `!`
+  byte is an ISR-level stop.
+- **`adc_stream_start 16` overruns the ISR and hangs the main loop** (recover with `!`);
+  use `adc_stream_start 1` (~2200 `a <val>`/s).
+- Scripts (`t_fta_controller/`, all open T by serial-id): `fc_grid.py x1 y1 x2 y2 step
+  out.npy` (firmware grid_scan -> Nx3 adc,x,y), `fc_report.py` (peak/background/centre),
+  `fc_dither.py xc yc secs out.npy [k=v ...]` (GUI lock-in sequence, defaults = GUI:
+  fd 200, a 20, phi 123, N 8, beta 0.1, kp 0.05; logs `dd` telemetry; `!`+stop+amp_disable
+  on exit), `fc_shape.py`/`fc_shape_x.py` (kp=0 wall measurements of a_eff and lag),
+  `fit_spot.py` (rotated elliptical Gaussian), `pd_live_fc.py` (cv2 power meter on
+  `adc_stream_start 1`).
+- Peak moved over the day: ~(1745,2348) -> ~(1856-1882, 2102-2115) (firmware scans);
+  lock-in (mode 1) converged and held at ~(1848-1865, 2124-2129).
+- Spot is **not Gaussian** (flat-topped in y, lopsided/two-humped in x; Gaussian fit
+  w ~65-70 counts, 9 % residuals) -- suspected cladding light at the photodiode.
+- Dither at fd 200 / a 20 is an **ellipse**: a_eff x ~0.74-0.96, y ~0.16-0.34 (counts of
+  motion per count commanded, roughly). Measured lag ~-160 deg, so phi ~+160 rather
+  than the GUI's 123. Hysteresis ~20-40 counts, comparable to the spot.
+- Lock-in ideas discussed, not built: normalised gradient (grad lnP = -4r/w^2 for a
+  Gaussian, so step size independent of power), and jumping straight to the peak from
+  known peak value + current value + direction. Step gain must stay well below 1 (the
+  sim goes unstable above ~0.15/cycle without a resonance filter).
+- **Cladding mode stripper**: after the user re-plumbed it "correctly", firmware scans
+  over 1450-2250 x 1700-2500 read background only (max 30). **Stripper set aside for
+  now**; the photodiode path is to be redone through the HAT.
+
+### FTVCA Nucleo HAT pin facts (from `FTVCA_NUCLEO_HAT_R2.pdf` + the pcap/PMW notes)
+
+- R2 P2 (20-pin, to the actuator board): GND 1,3,5,8,11,17-20; **12V pin 2**;
+  4 CNTRL_SIG->PA0; 6 AMP0_IN<-PA5 (y DAC); 7 AMP1_IN<-PA4 (x DAC); 9 AMP_EN<-PA12;
+  10 Z-LIM->PB4; 12-16 FTVC_AMP_SN0-4 -> PB7, PA15, PB6, PA11, PB5. J1 (thermistors):
+  PA7/PA6/PA1 each with a **1k pulldown** -- not usable for a voltage sensor.
+- Newer HAT's sensor header (PCap04 naming): VDD, GND, chip select, IIC_EN (PA3, must
+  be driven low for SPI), SSN_PG0, MOSI_SDA (PB5), SCK_SCL (PB3), MISO_PG1 (PA6), PG5.
+- **The HAT's chip-select route lands on D4/PB7, which is also FTVC_AMP_SN0 and is
+  held low by the actuator board** -- so **sensor SS is jumpered straight to Nucleo D3
+  (PB0)**, which the PMW/pcap firmware drives as CS. SCK/MOSI/MISO go through the HAT.
+  Wiring that works: SS->D3 (jumper), SCK->SCK_SCL, MOSI->MOSI_SDA, MISO->MISO_PG1,
+  VIN->VDD, GND->GND, MT and RST open.
+- Diagnosis path that worked: `pin_survey` -- MISO `H/H` = not selected; `F/H`
+  (floating with CS high, driven with CS low) = selected; then IDs. All-0xFF with
+  `F/H` was SCK on the wrong header pin.
+
+### RX: PMW3389 talking and closed loop on the new actuator
+
+- `pmw_init`: **Product_ID 0x47, inverse 0xB8, rev 0x01, SROM 0xE8** (a PMW3389, as
+  before). Then ROM mode (`tools/pmw_mode.py rom`) for unsmoothed counts (~7.9 um each).
+- Open-loop steps (+-100 DAC about 2048; `results/rx_pmw_20261209/dac_steps_*`):
+  **dac_y 0.267, dac_x 0.306 ROM counts/DAC** (old actuator 0.27 / 0.36); dac_y up ->
+  sensor Y down, dac_x up -> sensor X down (same signs as before: `pmw_axis y -`, loop 2
+  raw X); ~10 % cross; SQUAL 43-56 moving (it reads ~15 at rest -- normal).
+- **New actuator's stage mode ~21 Hz on both axes** (old: 24-24.5), peak ~6x.
+  **Y also has a sharp mode at ~117 Hz** (10x the roll-off, ~130 deg phase flip between
+  115 and 120 Hz); X has none (`open_bode_r00_*_vhi_*`, 400 DAC drive).
+- **Ripple Control 0x0D = 0x00** removes ~4 ms of sensor delay (open-loop lag at 20 Hz
+  ~78 -> ~48 deg). Write `pmw_reg 0d 00` after `pmw_mode.py rom` and **read it back**;
+  any chip reset/power cycle restores 07 (and the SROM).
+- Old 11-11 gains (0x07) on the new actuator: stable, but at 20 Hz Y 1.54/96 deg vs X
+  0.81/97 deg (ellipse). First 0x00 design (plant only to 60 Hz) **railed Y in a 10 Hz
+  circle** -- oscillation aliased to 114.8 Hz in the 254 Hz telemetry = the 117 Hz mode
+  driven by kd. With data to 130 Hz the model flags that set unstable (Ms 2.23).
+- **Gains in use (ROM, 0x0D=00, 3300 Hz):**
+  `--g1 1773,328724,33 --n1 117300,1610 --g2 1876,183032,17 --n2 13600,890 --fc 405000`
+  (Y: notch on the 117 Hz mode; X: model design x1.4 -- real X runs ~30 % weaker than
+  its model; fc is shared by both loops). Model: Y Ms 1.54, X Ms 1.12.
+- **Measured circles, 10-count (79 um) radius** (`pmw_circle_20261209T210643Z`,
+  `...T210814Z`):
+
+  | Hz | Y gain/lag | X gain/lag | radius meas/cmd |
+  |---|---|---|---|
+  | 1 | 1.00/5 | 1.04/3 | 10.1/9.9 |
+  | 5 | 0.96/23 | 1.18/21 | 10.8 |
+  | 10 | 0.89/42 | 1.25/52 | 10.6 |
+  | 15 | 0.91/60 | 1.06/77 | 10.1 |
+  | 20 | 0.94/84 | 0.88/98 | 9.2 |
+
+  Lag is fine for the purpose: **the circle is a known perturbation for the T side to
+  track with dither/ascent**, and the PMW reports the true RX position (~250 Hz in the
+  telemetry), so the tracker is scored against measured, not commanded, motion.
+- Tools: `rx_pmw/circ.py` (= the sibling repo's `pmw_circle_test.py` plus a data dump
+  on railing; `PMW_OUT` sets the dump dir), `rx_pmw/rx_cmd.py "cmd" ...` (one-shot RX
+  commands), `rx_pmw/pmw_plant.py` (loads these sweeps into the sibling repo's loop
+  model), `rx_pmw/check_gains.py axis kp ki kd fc nhz nq`, `rx_pmw/design_flat.py`
+  (flat-|T| 1-20 Hz search). The sibling repo's tools default to `--port COM20`: pass
+  `--port /dev/serial/by-id/usb-STMicroelectronics_STM32_STLink_066AFF343433464757215042-if01`
+  and `--centre 2048`; run from a dir whose `results/` you want written.
+- Run sequence:
+  `python3 ~/sibling_repos/pmw3360_position_control/tools/pmw_mode.py rom --port $RX`;
+  `python3 rx_pmw/rx_cmd.py "pmw_reg 0d 00" "pmw_reg 0d"`;
+  `python3 rx_pmw/circ.py --port $RX --centre 2048 --freqs 1,5,10,15,20 <gains above>`.
+
+**State left (12-09):** RX idle, amp off, DACs 2048, sensor ROM mode with 0x0D=00.
+T untouched today (FTA Controller, idle, amp off).
+
 ## Two-sided T/RX setup: RX fiber + actuator replaced, T-side photodiode grid scan finds the coupling peak (2026-12-08)
 
 **Bench is now two-sided**, both sides on this Pi's USB, each with its own
@@ -9510,6 +9640,10 @@ boot-order assumption entirely rather than adding a second special case.
 - `fta_pd_grid_scan.py` — T-side DAC grid scan reading the RX photodiode
   via the T Nucleo's `read_pd` (PA0); ramped, raster, reset/amp-dropout
   aborts, safe cleanup. See the 2026-12-08 two-sided T/RX entry.
+- `t_fta_controller/` — T-side scripts for the FTA Controller firmware (grid scan,
+  lock-in dither runs, a_eff/lag shape, spot fit, live PD meter). See the 2026-12-09 entry.
+- `rx_pmw/` — RX PMW3389 closed-loop circle runner, one-shot RX commands, plant/gain
+  model checks and the flat-|T| design search (uses ~/sibling_repos/pmw3360_position_control).
 - `fta_calibration.py` — sweeps the FTA over a grid of DAC setpoints via
   the (separate, USB-serial-driven) "FTA Controller" Nucleo's own
   `grid_scan` command, pairs each sampled point with a camera centroid,

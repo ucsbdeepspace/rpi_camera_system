@@ -1,0 +1,25 @@
+# FTA Controller (7-element-array, branch fix-serial-drops-during-dither @868192b,
+# folder "FTA Controller") built on the Pi. Their CubeIDE Debug config: -O0 -g3 -DDEBUG,
+# float printf. Clone that repo and run:  make -f Makefile.ftactrl SRC="<clone>/FTA Controller"
+# then  make -f Makefile.ftactrl flash SRC=... SERIAL=<st-link serial>.  Unplug the actuator first.
+SRC ?= $(error set SRC to the 7-element-array "FTA Controller" folder)
+BUILD ?= build
+CPU = -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard
+DEFS = -DUSE_HAL_DRIVER -DSTM32L432xx
+INC = -I$(SRC)/Core/Inc -I$(SRC)/Drivers/STM32L4xx_HAL_Driver/Inc -I$(SRC)/Drivers/STM32L4xx_HAL_Driver/Inc/Legacy \
+      -I$(SRC)/Drivers/CMSIS/Device/ST/STM32L4xx/Include -I$(SRC)/Drivers/CMSIS/Include
+COMMON = $(CPU) $(DEFS) $(INC) -O0 -g3 -DDEBUG -ffunction-sections -fdata-sections -Wall
+CFLAGS = $(COMMON) -std=gnu11
+CXXFLAGS = $(COMMON) -std=gnu++17 -fno-exceptions -fno-rtti -fno-use-cxa-atexit
+LDFLAGS = $(CPU) -T$(SRC)/STM32L432KCUX_FLASH.ld --specs=nano.specs --specs=nosys.specs -Wl,--gc-sections -Wl,-Map=$(BUILD)/fw.map -u _printf_float
+CSRC = $(wildcard $(SRC)/Core/Src/*.c) $(wildcard $(SRC)/Drivers/STM32L4xx_HAL_Driver/Src/*.c)
+CXXSRC = $(wildcard $(SRC)/Core/Src/*.cpp)
+ASRC = $(wildcard $(SRC)/Core/Startup/*.s)
+OBJ = $(patsubst $(SRC)/%,$(BUILD)/%,$(CSRC:.c=.o) $(CXXSRC:.cpp=.o) $(ASRC:.s=.o))
+all: $(BUILD)/fw.bin
+$(BUILD)/%.o: $(SRC)/%.c ; @mkdir -p $(dir $@); arm-none-eabi-gcc $(CFLAGS) -c $< -o $@
+$(BUILD)/%.o: $(SRC)/%.cpp ; @mkdir -p $(dir $@); arm-none-eabi-g++ $(CXXFLAGS) -c $< -o $@
+$(BUILD)/%.o: $(SRC)/%.s ; @mkdir -p $(dir $@); arm-none-eabi-gcc $(CPU) -x assembler-with-cpp -c $< -o $@
+$(BUILD)/fw.elf: $(OBJ) ; arm-none-eabi-g++ $(LDFLAGS) $^ -o $@ -lm; arm-none-eabi-size $@
+$(BUILD)/fw.bin: $(BUILD)/fw.elf ; arm-none-eabi-objcopy -O binary $< $@
+clean: ; rm -rf $(BUILD)
