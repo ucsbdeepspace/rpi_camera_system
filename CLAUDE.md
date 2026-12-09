@@ -186,6 +186,38 @@ off; RX: open loop, 2048, amp off). **Every run left both boards idle, amp off, 
   0.15 s while 1/P grew as power fell; the floor then froze T. The raw loop survives the
   same misdirection because its step shrinks with power.
 
+- **Decoupled settings track worse than phi 123** (`track_circle_*_h_*`, `*_j_*`; power
+  = circle median / that run's own hold, since a smaller dither reads higher at hold):
+
+  | setting | 1 Hz | 2 Hz | 5 Hz |
+  |---|---|---|---|
+  | **fd 200, a 20, phi 123, kp 0.15 (control)** | **0.77, 0.66** | **0.69, 0.67** | **0.67, 0.64** |
+  | fd 200, gn_ay 3, phi 160, kp_x 0.10-0.25, kp_y 0.4 kp_x | 0.41-0.45 | 0.37-0.44 | 0.43-0.47 |
+  | fd 160, a 13, phi 160, kp 0.10 / 0.15 | 0.45-0.48 / 0.40-0.48 | 0.49-0.56 / 0.44-0.52 | 0.41-0.53 / 0.43-0.49 |
+  | fd 160, a 13, phi 160, kp 0.25 | lost the beam (both repeats) | | |
+
+  Three times a setting that looked better frozen (phi 160, gn_ay 3, fd 160) tracked worse.
+  The frozen measurement is +-5 counts; tracking runs 20-30 counts off the peak where the
+  spot is non-Gaussian and the 20-40 count hysteresis acts. The control itself varies
+  0.22-0.77 at 1 Hz between runs (it can lose the beam right after the circle's start step).
+- **y's own dither response is not reproducible** at fd 200 / gn_ay 1: its B-part ranged
+  0.18-0.75 across six `dither_phase` runs at the same operating point (x was steady).
+- **Dither-frequency sweep** (`dither_phase_*_fd*`: lock at fd 200, restart at the test fd
+  with kp 0; a scaled ~1/f^2): phase of the x response ~24-26 deg flat from 80 to 200 Hz
+  (all far above T's resonance, mass line), jumps at 300 Hz (another mode). y-vs-x angle
+  -12/-12/-8/-2/+26 deg off 90 at fd 80/120/160/200/300; phi 160 cross/diag 0.07-0.11 for
+  80-200; |y|/|x| ~1 at 120-160. Lock power the same at every fd.
+- **Tracking plots** (`rx_pmw/plot_tracking.py <run.npz>` -> `<run>_tracking.png`; beam =
+  M x measured RX about the lock point, T = lock-in centre from `dd` at 20/s):
+  `track_circle_20261209T150519_j_ctrl_r1_tracking.png` (control) and
+  `..._150704_j_fd160_k015_r1_tracking.png`. At 1 Hz the control follows both axes
+  (x full amplitude with overshoot, y slightly less; 45-60 deg lag); fd 160 follows y in
+  phase but x lags ~90 deg. At 2-5 Hz T barely moves and **its mean position shifts off
+  the circle's centre** -- control +5..+12 x / -19..-27 y, fd 160 -10..-18 x / +6..+10 y.
+  The opposite directions mean it isn't simply the best-average-power point: likely
+  rectification from the gradient-direction error plus the saturating gradient. Where it
+  lands sets the 5 Hz power (control 0.67, fd 160 0.50; T parked at the lock point 0.48).
+
 ### Firmware: FTA Controller + gn_* (flashed on T 2026-12-09 ~14:24)
 
 `nucleo_firmware/pi_build/ftactrl_gn_20261209.patch` on the 7-element-array
@@ -212,9 +244,10 @@ spaces (symlink "FTA Controller").
 
 ### Next
 
-1. **Track with gn_ay 3, phi 160, kp_y ~0.4 kp_x** (R(160)(-Mt) diag 0.59 x / 1.52 y),
-   sweep overall gain; then add gn_norm (with a safer normaliser -- divide by
-   max(P - bg, P_ref) and cap the step) once the axes are decoupled.
+1. ~~Track with gn_ay 3, phi 160~~ (done: worse). **Wrap up this actuator**: benchmark
+   the control setting at 1/2/5/10 Hz + static baseline, 3 repeats, plus T parked at the
+   circle-tracking mean position; then move to the stiffer actuator and repeat the whole
+   sequence (map, dither_phase fd sweep, static, tracking sweep, plots).
 2. Firmware `gn_mat` (full 2x2 in place of the phi rotation, from dither_phase's Mt) and/or
    cancel the x->y crosstalk in the drive (y cmd += c * a cos) -- if phi + gn_ay isn't
    enough.

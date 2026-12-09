@@ -53,6 +53,11 @@ def main():
     ap.add_argument("--phi", type=float, default=123)
     ap.add_argument("--beta", type=float, default=0.1)
     ap.add_argument("--lock-kp", type=float, default=0.15)
+    ap.add_argument("--meas-fd", type=float, default=None,
+                    help="measure at this dither frequency (lock still at --fd/--a/--n/--phi); "
+                         "each repeat: lock at fd, stop, restart at meas-fd with kp 0")
+    ap.add_argument("--meas-a", type=int, default=None)
+    ap.add_argument("--meas-n", type=int, default=None)
     ap.add_argument("--tcmd", action="append", default=[], help="extra gn_* setup (e.g. gn_ay 2)")
     ap.add_argument("--label", default="")
     a = ap.parse_args()
@@ -130,7 +135,17 @@ def main():
         t.cmd("set_y %d" % py, 0.01)
         t.send("dither_start")
         pump(3.0)
+        switch = a.meas_fd is not None
         for rep in range(a.repeats):
+            if switch and rep > 0:                       # back to the lock frequency
+                t.cmd("stop", 0.05)
+                t.cmd("set_fd_ %g" % a.fd, 0.02)
+                t.cmd("set_a %d" % a.a, 0.02)
+                t.cmd("set_n %d" % a.n, 0.02)
+                t.cmd("set_x %d" % xc, 0.01)
+                t.cmd("set_y %d" % yc, 0.01)
+                t.send("dither_start")
+                pump(0.5)
             t.cmd("set_kp_x %g" % a.lock_kp, 0.02)
             t.cmd("set_kp_y %g" % a.lock_kp, 0.02)
             pump(a.relock)
@@ -141,6 +156,17 @@ def main():
             if pm < 300:
                 raise RuntimeError("lost the beam (mean %.0f)" % pm)
             log("rep %d: frozen at (%d,%d), mean %.0f" % (rep, xc, yc, pm))
+            if switch:
+                t.cmd("stop", 0.05)
+                t.cmd("set_fd_ %g" % a.meas_fd, 0.02)
+                t.cmd("set_a %d" % (a.meas_a if a.meas_a is not None else a.a), 0.02)
+                t.cmd("set_n %d" % (a.meas_n if a.meas_n is not None else a.n), 0.02)
+                t.cmd("set_x %d" % xc, 0.01)
+                t.cmd("set_y %d" % yc, 0.01)
+                t.send("dither_start")                   # kp is 0: centre stays put
+                pump(0.3 + 60.0 / a.meas_fd)             # warmup is 50 cycles
+                r = np.array(dd[-4:])
+                log("  measuring at fd %g a %s: mean %.0f" % (a.meas_fd, a.meas_a, r[:, 9].mean()))
             seq = [(0, 0)]
             for o in offs:
                 seq += [(o, 0), (0, 0), (-o, 0), (0, 0), (0, o), (0, 0), (0, -o), (0, 0)]

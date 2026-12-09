@@ -1,0 +1,91 @@
+== j_ctrl_r1
+[ 11.03] spot (RX holding) P0 1742 at (1685.6,2209.7)
+baseline: T lock (1670.0,2276.0), power 1503, dd rate 20.0/s
+    1 |  30.5 /  20.3  |  0.48/  66    |  0.80/  25    |   0.77    |   5.09      | 33.1 / 16.6
+    2 |  30.3 /  21.0  |  0.30/  77    |  0.68/  40    |   0.68    |   5.58      |  7.3 / 10.5
+    5 |  29.1 /  22.3  |  0.14/ -73    |  0.17/  44    |   0.67    |   6.52      |  5.7 /  7.1
+  hold        0 Hz: xc sd 3.4 yc sd 1.3  |dxc| max 1 |dyc| max 1  power med 1503 min 1478
+  circle      1 Hz: xc sd 33.1 yc sd 16.6  |dxc| max 30 |dyc| max 10  power med 1154 min 25
+  circle      2 Hz: xc sd 7.3 yc sd 10.5  |dxc| max 10 |dyc| max 13  power med 1026 min 674
+  circle      5 Hz: xc sd 5.7 yc sd 7.1  |dxc| max 15 |dyc| max 8  power med 1012 min 507
+  hold_end    0 Hz: xc sd 0.7 yc sd 0.5  |dxc| max 2 |dyc| max 1  power med 1515 min 1510
+== j_fd160_k010_r1
+[ 11.03] spot (RX holding) P0 1740 at (1694.7,2203.8)
+baseline: T lock (1696.0,2254.0), power 1675, dd rate 20.2/s
+    1 |  30.5 /  20.3  |  0.60/ 108    |  0.47/  81    |   0.48    |   3.24      | 13.2 /  7.1
+    2 |  30.4 /  20.9  |  0.12/ 144    |  0.33/  46    |   0.57    |   3.40      |  3.6 /  5.7
+    5 |  29.1 /  22.4  |  0.08/ -85    |  0.19/  30    |   0.53    |   3.98      |  3.8 /  5.8
+  hold        0 Hz: xc sd 0.5 yc sd 0.9  |dxc| max 1 |dyc| max 1  power med 1675 min 1670
+  circle      1 Hz: xc sd 13.2 yc sd 7.1  |dxc| max 7 |dyc| max 6  power med 806 min 545
+  circle      2 Hz: xc sd 3.6 yc sd 5.7  |dxc| max 4 |dyc| max 6  power med 948 min 561
+  circle      5 Hz: xc sd 3.8 yc sd 5.8  |dxc| max 5 |dyc| max 7  power med 881 min 515
+  hold_end    0 Hz: xc sd 1.2 yc sd 0.6  |dxc| max 1 |dyc| max 1  power med 1536 min 1517
+== j_fd160_k015_r1
+[ 11.03] spot (RX holding) P0 1741 at (1701.8,2202.4)
+baseline: T lock (1706.0,2250.0), power 1662, dd rate 20.0/s
+    1 |  30.5 /  20.3  |  0.76/  92    |  0.77/  56    |   0.48    |   2.83      | 17.6 / 13.0
+    2 |  30.3 /  20.9  |  0.29/ 151    |  0.34/  41    |   0.52    |   3.00      |  8.5 /  8.4
+    5 |  29.0 /  22.4  |  0.12/-116    |  0.22/  17    |   0.50    |   3.42      |  4.5 / 11.9
+  hold        0 Hz: xc sd 0.6 yc sd 0.9  |dxc| max 1 |dyc| max 1  power med 1662 min 1655
+  circle      1 Hz: xc sd 17.6 yc sd 13.0  |dxc| max 10 |dyc| max 11  power med 795 min 310
+  circle      2 Hz: xc sd 8.5 yc sd 8.4  |dxc| max 11 |dyc| max 9  power med 870 min 321
+  circle      5 Hz: xc sd 4.5 yc sd 11.9  |dxc| max 10 |dyc| max 10  power med 826 min 543
+  hold_end    0 Hz: xc sd 0.8 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1495 min 1473
+== j_fd160_k025_r1
+[ 11.02] spot (RX holding) P0 1692 at (1706.8,2201.1)
+baseline: T lock (1703.0,2249.0), power 1697, dd rate 20.0/s
+    1 |  30.5 /  20.3  |  0.59/ 115    |  0.59/  -1    |   0.38    |   2.34      | 44.6 / 26.1
+    2 |  30.3 /  20.9  |  0.20/-151    |  0.53/   6    |   0.03    |   2.47      | 35.0 / 44.1
+    5 |  29.0 /  22.3  |  0.15/-119    |  0.30/  20    |   0.51    |   2.78      |  6.1 /  8.4
+  hold        0 Hz: xc sd 0.6 yc sd 0.7  |dxc| max 1 |dyc| max 1  power med 1697 min 1688
+  circle      1 Hz: xc sd 44.6 yc sd 26.1  |dxc| max 37 |dyc| max 24  power med 637 min 25
+  circle      2 Hz: xc sd 35.0 yc sd 44.1  |dxc| max 36 |dyc| max 38  power med 45 min 25
+  circle      5 Hz: xc sd 6.1 yc sd 8.4  |dxc| max 17 |dyc| max 16  power med 864 min 575
+  hold_end    0 Hz: xc sd 1.1 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1469 min 1461
+beam lost -- skipping higher kp this rep
+== j_ctrl_r2
+[ 11.04] spot (RX holding) P0 1721 at (1706.1,2202.8)
+baseline: T lock (1701.0,2259.0), power 1518, dd rate 20.0/s
+    1 |  30.5 /  20.3  |  0.14/  96    |  0.76/  23    |   0.66    |   3.07      | 36.3 / 15.5
+    2 |  30.3 /  20.9  |  0.11/ -68    |  0.63/  45    |   0.66    |   3.29      |  7.0 /  9.7
+    5 |  29.0 /  22.3  |  0.26/ -70    |  0.19/  45    |   0.64    |   3.80      |  6.3 /  4.4
+  hold        0 Hz: xc sd 0.6 yc sd 0.7  |dxc| max 1 |dyc| max 1  power med 1518 min 1513
+  circle      1 Hz: xc sd 36.3 yc sd 15.5  |dxc| max 27 |dyc| max 14  power med 1000 min 25
+  circle      2 Hz: xc sd 7.0 yc sd 9.7  |dxc| max 9 |dyc| max 11  power med 1008 min 515
+  circle      5 Hz: xc sd 6.3 yc sd 4.4  |dxc| max 16 |dyc| max 6  power med 967 min 555
+  hold_end    0 Hz: xc sd 0.6 yc sd 1.0  |dxc| max 1 |dyc| max 1  power med 1453 min 1445
+== j_fd160_k010_r2
+[ 11.03] spot (RX holding) P0 1635 at (1708.4,2199.0)
+baseline: T lock (1708.0,2234.0), power 1914, dd rate 20.2/s
+    1 |  30.5 /  20.3  |  0.43/ 100    |  0.56/  67    |   0.45    |   1.29      | 10.1 /  8.9
+    2 |  30.3 /  21.0  |  0.09/ 158    |  0.35/  48    |   0.49    |   1.32      |  2.3 /  5.4
+    5 |  29.1 /  22.3  |  0.08/-109    |  0.15/  21    |   0.41    |   1.41      |  4.4 /  8.4
+  hold        0 Hz: xc sd 0.8 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1914 min 1908
+  circle      1 Hz: xc sd 10.1 yc sd 8.9  |dxc| max 6 |dyc| max 7  power med 869 min 522
+  circle      2 Hz: xc sd 2.3 yc sd 5.4  |dxc| max 3 |dyc| max 6  power med 932 min 557
+  circle      5 Hz: xc sd 4.4 yc sd 8.4  |dxc| max 6 |dyc| max 8  power med 789 min 526
+  hold_end    0 Hz: xc sd 1.5 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1502 min 1496
+== j_fd160_k015_r2
+[ 11.04] spot (RX holding) P0 1653 at (1711.7,2198.8)
+baseline: T lock (1712.0,2224.0), power 2064, dd rate 20.2/s
+    1 |  30.5 /  20.3  |  0.62/  92    |  0.85/  55    |   0.40    |   0.86      | 13.7 / 12.9
+    2 |  30.3 /  21.0  |  0.24/ 155    |  0.30/  42    |   0.44    |   0.85      |  8.7 / 11.3
+    5 |  29.0 /  22.4  |  0.10/-105    |  0.22/  23    |   0.43    |   0.89      |  4.6 /  6.0
+  hold        0 Hz: xc sd 0.6 yc sd 0.3  |dxc| max 1 |dyc| max 1  power med 2064 min 2051
+  circle      1 Hz: xc sd 13.7 yc sd 12.9  |dxc| max 9 |dyc| max 12  power med 828 min 554
+  circle      2 Hz: xc sd 8.7 yc sd 11.3  |dxc| max 13 |dyc| max 11  power med 903 min 252
+  circle      5 Hz: xc sd 4.6 yc sd 6.0  |dxc| max 10 |dyc| max 11  power med 894 min 537
+  hold_end    0 Hz: xc sd 1.1 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1499 min 1486
+== j_fd160_k025_r2
+[ 11.04] spot (RX holding) P0 1661 at (1711.7,2195.7)
+baseline: T lock (1712.0,2241.0), power 1682, dd rate 20.0/s
+    1 |  30.5 /  20.3  |  0.14/ 176    |  0.38/  -6    |   0.01    |   2.10      | 41.5 / 29.8
+    2 |  30.3 /  21.0  |  0.01/-121    |  0.00/ -15    |   0.01    |   2.18      |  4.8 /  2.4
+    5 |  29.0 /  22.4  |  0.22/-109    |  0.37/  12    |   0.57    |   2.45      | 19.0 / 17.6
+  hold        0 Hz: xc sd 0.5 yc sd 0.6  |dxc| max 1 |dyc| max 1  power med 1682 min 1669
+  circle      1 Hz: xc sd 41.5 yc sd 29.8  |dxc| max 41 |dyc| max 42  power med 25 min 25
+  circle      2 Hz: xc sd 4.8 yc sd 2.4  |dxc| max 2 |dyc| max 1  power med 25 min 25
+  circle      5 Hz: xc sd 19.0 yc sd 17.6  |dxc| max 38 |dyc| max 32  power med 962 min 25
+  hold_end    0 Hz: xc sd 1.0 yc sd 0.9  |dxc| max 5 |dyc| max 3  power med 2099 min 2017
+beam lost -- skipping higher kp this rep
+SWEEP_DONE

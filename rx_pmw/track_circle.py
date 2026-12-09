@@ -266,7 +266,7 @@ def main():
         t.cmd("set_y %d" % py, 0.01)
         t.send("dither_start")
         log("dither_start at (%d,%d), phi %g" % (px, py, a.phi))
-        pump_dd(1.5)
+        pump_dd(3.0)                      # let the lock settle before the baseline hold
         park = None
         if a.static:
             pump_dd(2.0)

@@ -1,0 +1,44 @@
+== h_ctrl
+[ 11.03] spot (RX holding) P0 1588 at (1678.7,2214.5)
+baseline: T lock (1672.0,2246.0), power 1707, dd rate 20.0/s
+    1 |  30.4 /  20.3  |  0.59/  40    |  1.25/  36    |   0.61    |   1.04      | 15.1 / 18.3
+    2 |  30.3 /  20.9  |  0.16/  91    |  0.52/  52    |   0.52    |   1.06      |  8.2 /  9.4
+    5 |  28.9 /  22.4  |  0.24/ 161    |  0.08/  75    |   0.43    |   1.12      |  5.7 /  5.1
+  hold        0 Hz: xc sd 1.8 yc sd 1.2  |dxc| max 1 |dyc| max 1  power med 1707 min 1698
+  circle      1 Hz: xc sd 15.1 yc sd 18.3  |dxc| max 22 |dyc| max 9  power med 1034 min 673
+  circle      2 Hz: xc sd 8.2 yc sd 9.4  |dxc| max 13 |dyc| max 10  power med 879 min 435
+  circle      5 Hz: xc sd 5.7 yc sd 5.1  |dxc| max 17 |dyc| max 4  power med 737 min 411
+  hold_end    0 Hz: xc sd 0.6 yc sd 0.7  |dxc| max 1 |dyc| max 1  power med 1716 min 1712
+== h_ay3_kx010
+[ 11.05] spot (RX holding) P0 1648 at (1696.9,2206.5)
+baseline: T lock (1690.0,2246.0), power 1690, dd rate 20.0/s
+    1 |  30.5 /  20.3  |  0.71/  94    |  0.56/ 104    |   0.44    |   1.78      | 15.6 /  8.4
+    2 |  30.3 /  20.9  |  0.37/ 125    |  0.24/ 124    |   0.43    |   1.87      |  8.2 /  3.7
+    5 |  29.0 /  22.3  |  0.14/ 157    |  0.05/ 156    |   0.46    |   2.03      |  3.9 /  1.9
+  hold        0 Hz: xc sd 0.7 yc sd 1.2  |dxc| max 1 |dyc| max 1  power med 1690 min 1685
+  circle      1 Hz: xc sd 15.6 yc sd 8.4  |dxc| max 10 |dyc| max 5  power med 745 min 325
+  circle      2 Hz: xc sd 8.2 yc sd 3.7  |dxc| max 9 |dyc| max 4  power med 730 min 428
+  circle      5 Hz: xc sd 3.9 yc sd 1.9  |dxc| max 7 |dyc| max 3  power med 771 min 533
+  hold_end    0 Hz: xc sd 0.3 yc sd 0.4  |dxc| max 1 |dyc| max 1  power med 1720 min 1716
+== h_ay3_kx015
+[ 11.03] spot (RX holding) P0 1716 at (1702.7,2206.3)
+baseline: T lock (1696.0,2245.0), power 1717, dd rate 20.0/s
+    1 |  30.5 /  20.3  |  0.98/  91    |  0.78/  85    |   0.45    |   1.69      | 23.8 / 13.0
+    2 |  30.3 /  20.9  |  0.54/ 132    |  0.26/ 124    |   0.41    |   1.75      | 11.7 /  4.2
+    5 |  29.0 /  22.3  |  0.19/ 160    |  0.06/ 152    |   0.43    |   1.93      |  5.1 /  2.8
+  hold        0 Hz: xc sd 0.8 yc sd 0.7  |dxc| max 1 |dyc| max 1  power med 1717 min 1712
+  circle      1 Hz: xc sd 23.8 yc sd 13.0  |dxc| max 17 |dyc| max 9  power med 772 min 161
+  circle      2 Hz: xc sd 11.7 yc sd 4.2  |dxc| max 13 |dyc| max 5  power med 702 min 344
+  circle      5 Hz: xc sd 5.1 yc sd 2.8  |dxc| max 11 |dyc| max 3  power med 730 min 531
+  hold_end    0 Hz: xc sd 0.5 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1781 min 1774
+== h_ay3_kx025
+[ 11.05] spot (RX holding) P0 1730 at (1702.6,2204.0)
+baseline: T lock (1693.0,2238.0), power 1730, dd rate 20.0/s
+    1 |  30.5 /  20.3  |  0.72/  98    |  0.91/  43    |   0.41    |   1.46      | 36.7 / 21.4
+    2 |  30.3 /  20.9  |  0.51/ 165    |  0.30/  70    |   0.37    |   1.50      | 27.3 / 14.9
+    5 |  29.1 /  22.3  |  0.20/-117    |  0.15/  63    |   0.43    |   1.60      |  7.7 /  9.0
+  hold        0 Hz: xc sd 0.8 yc sd 0.8  |dxc| max 1 |dyc| max 1  power med 1730 min 1727
+  circle      1 Hz: xc sd 36.7 yc sd 21.4  |dxc| max 28 |dyc| max 19  power med 717 min 26
+  circle      2 Hz: xc sd 27.3 yc sd 14.9  |dxc| max 40 |dyc| max 19  power med 643 min 25
+  circle      5 Hz: xc sd 7.7 yc sd 9.0  |dxc| max 18 |dyc| max 11  power med 742 min 433
+  hold_end    0 Hz: xc sd 0.4 yc sd 0.5  |dxc| max 1 |dyc| max 1  power med 1808 min 1803

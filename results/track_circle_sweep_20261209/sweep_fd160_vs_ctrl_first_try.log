@@ -1,0 +1,12 @@
+== i_ctrl_r1
+[ 11.03] spot (RX holding) P0 1689 at (1679.4,2210.5)
+baseline: T lock (1678.0,2241.0), power 1860, dd rate 20.0/s
+    1 |  30.5 /  20.2  |  0.16/ 168    |  0.40/  19    |   0.22    |   1.00      | 40.6 / 17.5
+    2 |  30.3 /  21.0  |  0.40/ 131    |  0.56/  41    |   0.50    |   1.03      |  9.2 /  8.6
+    5 |  29.0 /  22.3  |  0.49/ 141    |  0.03/ 111    |   0.43    |   1.08      | 11.9 /  3.6
+  hold        0 Hz: xc sd 1.8 yc sd 4.2  |dxc| max 4 |dyc| max 4  power med 1860 min 1592
+  circle      1 Hz: xc sd 40.6 yc sd 17.5  |dxc| max 33 |dyc| max 12  power med 411 min 25
+  circle      2 Hz: xc sd 9.2 yc sd 8.6  |dxc| max 11 |dyc| max 12  power med 927 min 585
+  circle      5 Hz: xc sd 11.9 yc sd 3.6  |dxc| max 26 |dyc| max 4  power med 802 min 296
+  hold_end    0 Hz: xc sd 0.7 yc sd 0.7  |dxc| max 3 |dyc| max 3  power med 1881 min 1852
+UNSTEADY -- stop
