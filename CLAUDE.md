@@ -218,6 +218,22 @@ off; RX: open loop, 2048, amp off). **Every run left both boards idle, amp off, 
   rectification from the gradient-direction error plus the saturating gradient. Where it
   lands sets the 5 Hz power (control 0.67, fd 160 0.50; T parked at the lock point 0.48).
 
+- **T hysteresis, quasi-static** (`t_fta_controller/hysteresis_pass.py`, raw PD stream,
+  `hysteresis_pass_20261209T1526*/1527*`): peak position forward minus back = **~70-105
+  counts for a +-60 sweep, ~200-250 for +-150, both axes**; the same at 20 ms and 100 ms
+  per step, so not stream lag. That is ~2x the 12-08 estimate and comparable to the spot.
+  `--dither` (passes with the fd 200 dither running at kp 0) is written but not yet run.
+- **T frequency response from the photodiode** (`t_fta_controller/dither_freq_response.py`,
+  plot `plot_freq_response.py` -> `dither_freq_response_20261209T153407_bode.png`): short
+  lock to find the peak, move +-25 counts along one axis *while* the fd 200 dither runs
+  (moving with the dither stopped leaves the tip stuck -- hysteresis), restart the dither
+  at the test fd with kp 0, (A,B)(+) - (A,B)(-) / slope = tip motion. **x resonance
+  30-35 Hz (lower at larger amplitude), y ~25 Hz; peak a_eff ~1-1.7; at 200 Hz a_eff is
+  only ~0.005-0.012** (120-260x below the peak, rolling off ~f^-2.8 above 60 Hz). So the
+  fd 200 / a 20 dither moves the tip ~0.1-0.25 counts: the lock-in has been running on a
+  sub-count wiggle. Slope estimate from the Gaussian fit (+-30 % on absolute a_eff).
+- **Benchmark (k_bench_r1-3, k_static_r1-3, k_hold60) is running** -- see the next entry.
+
 ### Firmware: FTA Controller + gn_* (flashed on T 2026-12-09 ~14:24)
 
 `nucleo_firmware/pi_build/ftactrl_gn_20261209.patch` on the 7-element-array

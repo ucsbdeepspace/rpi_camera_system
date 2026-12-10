@@ -149,7 +149,7 @@ def main():
                          "photodiode power (adc_stream_start 1) through the circles")
     a = ap.parse_args()
     win = [int(v) for v in a.window.split(",")]
-    freqs = [float(v) for v in a.freqs.split(",")]
+    freqs = [] if a.freqs.strip().lower() in ("", "none") else [float(v) for v in a.freqs.split(",")]
     M, mfile = load_M()
     t0 = time.time()
     events, dd, segs, adc = [], [], [], []           # segs: (label, f, t_start, t_end)
