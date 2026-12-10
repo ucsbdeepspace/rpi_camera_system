@@ -91,6 +91,115 @@ change is expected near the 37-40Hz mechanical resonance). The spot also
 moved ~176px on the sensor during the soldering, so any earlier
 `--roi-pos` values are stale.
 
+## Actuator 1 wrapped up: fd 400 dither tracks best (dither-rate sweep 200-1000 Hz), fd 200 vs fd 400 benchmarks, the dither frees T's stiction, ASI camera sees a multimode spot (2026-12-10)
+
+Same bench as the 12-09 entries below (T = the transmit/steering side, photodiode on its
+PA0; RX = receive fiber on its own actuator, running known circles measured by its
+PMW3389). This closes out the first (thin-flexure) actuator before the stiffer one goes in.
+**All scores below are lock-in power / that run's scanned peak P0** (median `dd` cycle
+mean per segment, skipping the first 1 s; static runs use the raw `adc` stream) -- more
+honest than dividing by the run's own hold power, which flatters large dithers that cost
+power just holding.
+
+### Beam / attenuator state (for the next session)
+
+- The coupling peak moved to **T ~(1570-1610, 2250)** (was ~(1676, 2208) on 12-09); scripts
+  were run with `--window 1410,2090,1730,2410`. P0 ~1250-1480 after the attenuator was reset.
+- The camera work below turned the source attenuator down; the photodiode then read
+  background only (a run aborted with P0 2). Turning it back up overshot to **4095
+  (clipped -- and PA0 has no clamp, keep the PD amp under 3.3 V)**; it took four rescans
+  (`t_fta_controller/grid_scan_show.py`, heatmaps `results/pd_grid_scan_20261210T1443*-1447*`)
+  to land at a 1491 peak. **The attenuator feeds both the camera and the RX fiber**: any
+  camera exposure tuning by attenuator changes the photodiode signal too.
+
+### ASI290 camera: focus and mode content
+
+- Spot saturated even at 32 us / gain 0 until the attenuator was cut ~100x+. Unclipped
+  (310 us, gain 0, peak 86 %): **not a single smooth peak -- a bright grain plus several
+  dimmer lumps in a lopsided envelope = speckle, the light is multimode**. (Fiber was
+  already fixed, so no bend test.) Gaussian envelope FWHM ~19 x 35 px (55 x 101 um), EE50
+  radius 16.5 px (48 um), EE80 30 px (88 um); for a speckled spot use EE50/EE80, not FWHM.
+- New `asi_focus_live.py`: live 4x crop, auto-exposure, EE50/EE80 rings and best-so-far,
+  for focusing by hand. `asi290_preview.py` for the full frame.
+
+### Hysteresis with the dither on (`hysteresis_pass.py --dither`, step 5, dwell 0.2)
+
+Back-to-back with/without dither, same window (`hysteresis_pass_20261210T144745_dither`,
+`..._145024`). Peak shift forward minus back, counts:
+
+| | +-60 | +-150 |
+|---|---|---|
+| x, dither off | 70, 89 | 6, 183 |
+| x, dither on (fd 200, a 20, kp 0) | 16, 20 | 53, 55 |
+| y, dither off | -32, +55 | -111, +115 |
+| y, dither on | 3, 5 | 12, 12 |
+
+Without the dither the tip sticks and jumps (erratic, even sign flips); with it the
+hysteresis is small and repeatable. The lock-in only works because its own dither keeps
+the tip moving; the remaining x ~55 counts at +-150 is comparable to the spot.
+
+### Dither-rate sweep (`track_circle_20261210T1*_m_*`, plot `dither_rate_sweep_20261210.png`)
+
+At each fd: `dither_phase.py --meas-fd fd --meas-a a --meas-n 4` (lock at fd 200, measure
+the response matrix Mt at the test rate; `dither_phase_20261210T1*_fd*`), pick phi as the
+best cross/diag of R(phi)(-Mt) and kp per axis for the same per-update loop gain as the
+fd 400 run (x ~0.11, y ~0.21), then circles at 1/2/5/10 Hz (radius 10 RX counts). Amplitude
+scaled with the measured roll-off (~f^-2.8). Plot: `t_fta_controller/plot_dither_rate_sweep.py`.
+
+| fd | a | N | phi | hold | 1 Hz | 2 Hz | 5 Hz | 10 Hz |
+|---|---|---|---|---|---|---|---|---|
+| 200 | 20 | 8 | 123 | 1.07 | 0.70 | 0.50 | 0.44 | 0.47 |
+| 300 | 45 | 6 | 123 | 1.02 | 0.73 | 0.57 | 0.52 | 0.47 |
+| **400** (2 runs) | 80 | 4 | 123 | 1.03, 1.07 | **0.89, 0.86** | **0.71, 0.72** | 0.44, 0.50 | 0.42, 0.46 |
+| 500 (2 tries) | 150 | 4 | 85 / 125 | lost | | | | |
+| 600 | 250 | 4 | 100 | 0.91 | 0.73 | 0.40 | 0.49 | 0.41 |
+| 700 | 380 | 4 | 115 | 0.92 | 0.86 | 0.69 | 0.43 | 0.37 |
+| 800 | 560 | 4 | 130 | 0.84 | 0.77 | 0.67 | **0.10** | 0.27 |
+| 900 | 700 | 4 | 100 | **0.54** | 0.59 | 0.59 | 0.51 | 0.35 |
+| 1000 | 850 | 4 | 190 | lost | | | | |
+
+- 200 -> 400 Hz: clear gain at 1-2 Hz (same per-update gain, twice the updates).
+- **500 Hz: x barely moves** (|Mt x| 0.10 vs 0.8-1.8 either side) -- an actuator mode; no x
+  gradient, the lock walks off. **1000 Hz: y barely moves** (0.15). Expect different holes
+  on the stiffer flexure; measure Mt before tracking at any new fd.
+- 400-700 is a plateau; from 700 the large dither costs hold power (0.92 at 700, 0.54 at
+  900), and 800 lost much of the beam at 5 Hz.
+- **5-10 Hz never beats ~0.5 (T parked) at any rate** -- the actuator (25-35 Hz resonance,
+  lag, friction), not the update rate, sets that ceiling.
+- No ISR overruns at any rate, even Fs 4000 (N 4 x fd 1000). (Fs = N fd; N >= 4 used.)
+- The 12-09 prediction that a faster dither would fail (tip motion falls ~f^-2.8) was
+  wrong: scaling a with fd kept the gradient signal, and the faster updates won.
+
+### Benchmarks: fd 200 (12-09) vs fd 400 (12-10), 3 repeats each
+
+`track_circle_20261209T1546*-1553*_k_*` (fd 200, a 20, N 8, phi 123, kp 0.15, max-delta 10)
+and `track_circle_20261210T15*_n_*` (**fd 400, a 80, N 4, phi 123, kp 0.13,
+max-delta 10**). Static = lock, then park T on the peak (amp on, no dither), raw PD.
+
+| circle | **fd 400** | fd 200 | static 12-10 | static 12-09 |
+|---|---|---|---|---|
+| 1 Hz | **0.90, 0.99, 0.99** | 0.70, 0.71, 0.66 | 0.47-0.52 | 0.50-0.55 |
+| 2 Hz | **0.56, 0.78, 0.75** | 0.65, 0.59, 0.52 | 0.44-0.47 | 0.47-0.51 |
+| 5 Hz | 0.42, 0.41, 0.39 | 0.45, 0.48, 0.47 | 0.41-0.48 | 0.45-0.47 |
+| 10 Hz | 0.42, 0.41, 0.39 | 0.52, 0.51, 0.53 | 0.41-0.45 | 0.45-0.50 |
+| 20 Hz | 0.54, 0.51, 0.50 | 0.34, **0.03, 0.02** | 0.52-0.56 | 0.58-0.62 |
+| end hold | 1.17, 0.95, 1.05 | 0.90, 0.93, **0.02** | | |
+
+60 s holds: fd 200 1.08 -> 1.07, fd 400 1.00 -> 1.01. **fd 400 is the setting for this
+actuator**: near-perfect at 1 Hz, better at 2 Hz, never lost the beam (fd 200 lost it at
+20 Hz in 2 of 3 runs); at 5-10 Hz it is at/below static, slightly worse than fd 200.
+
+### Next
+
+1. **Swap in the stiffer actuator** (unplug before any flashing) and repeat: scan, RX->T
+   map, `dither_phase` at fd 200-1000 (find its mode holes), the rate sweep, the fd 400 (or
+   its best rate) benchmark with static, `hysteresis_pass` with/without dither, plots.
+   The question it answers: does a higher resonance lift the ~0.5 ceiling above 2 Hz?
+2. Then gn_mat / crosstalk cancellation, and a notch for the resonance (12-09 list).
+
+**State left:** T and RX idle, amp off, DACs 2048, gn_* at defaults; RX sensor ROM with
+0x0D=00. Attenuator at the setting that gives P0 ~1300-1500.
+
 ## T tracks the RX circle with the dither/ascent lock-in: RX->T map, gain/phi sweeps, gn_* firmware, and the real problem -- x->y dither crosstalk makes the lock-in unable to tell x from y (2026-12-09, afternoon/evening)
 
 Builds on the RX section below (same boards, same RX gains, ROM + 0x0D=00). Photodiode
@@ -232,7 +341,8 @@ off; RX: open loop, 2048, amp off). **Every run left both boards idle, amp off, 
   only ~0.005-0.012** (120-260x below the peak, rolling off ~f^-2.8 above 60 Hz). So the
   fd 200 / a 20 dither moves the tip ~0.1-0.25 counts: the lock-in has been running on a
   sub-count wiggle. Slope estimate from the Gaussian fit (+-30 % on absolute a_eff).
-- **Benchmark (k_bench_r1-3, k_static_r1-3, k_hold60) is running** -- see the next entry.
+- **Benchmark of this (fd 200) setting** (k_bench_r1-3, k_static_r1-3, k_hold60): results in the
+  2026-12-10 entry above, next to the fd 400 benchmark that replaced it.
 
 ### Firmware: FTA Controller + gn_* (flashed on T 2026-12-09 ~14:24)
 
@@ -260,14 +370,12 @@ spaces (symlink "FTA Controller").
 
 ### Next
 
-1. ~~Track with gn_ay 3, phi 160~~ (done: worse). **Wrap up this actuator**: benchmark
-   the control setting at 1/2/5/10 Hz + static baseline, 3 repeats, plus T parked at the
-   circle-tracking mean position; then move to the stiffer actuator and repeat the whole
-   sequence (map, dither_phase fd sweep, static, tracking sweep, plots).
+1. ~~Track with gn_ay 3, phi 160~~ (done: worse). ~~Wrap up this actuator~~ (done
+   2026-12-10, see the entry above; its "Next" supersedes this list).
 2. Firmware `gn_mat` (full 2x2 in place of the phi rotation, from dither_phase's Mt) and/or
    cancel the x->y crosstalk in the drive (y cmd += c * a cos) -- if phi + gn_ay isn't
    enough.
-3. Bandwidth: fd 400 (doubles the update rate, halves the estimate delay; needs ~4x
+3. ~~Bandwidth: fd 400~~ (done 2026-12-10: fd 400 is the new best setting). Was: fd 400 (doubles the update rate, halves the estimate delay; needs ~4x
    amplitude above the ~40 Hz resonance, y even more), sliding window, beta; reacquire in
    track_circle; T's ~40 Hz resonance is the end limit (notch).
 

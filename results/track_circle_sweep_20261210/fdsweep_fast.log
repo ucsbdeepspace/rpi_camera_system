@@ -1,0 +1,43 @@
+=== fd 500 a 150  overruns before: 0
+[ 10.98]   measuring at fd 500 a 150: mean 838
+[ 20.95]   measuring at fd 500 a 150: mean 1183
+[ 30.92]   measuring at fd 500 a 150: mean 1480
+[  3.79] spot P0 1295 at (1613.4,2255.7) radii 49.8/33.7
+  col x |0.0997| at 68 deg ; col y |1.0177| at 143 deg -> thx 68, thy 53, difference -14 deg ; |y|/|x| 10.21
+overruns after phase: 0
+track fd 500 phi 125 kp_x 0.3 kp_y 0.206
+baseline: T lock (1463.5,2295.0), power 25, dd rate 20.0/s
+    1 |  30.4 /  20.3  |  0.01/  52    |  0.01/-150    |   1.00    | 213.58      | 10.0 / 15.0
+    2 |  30.2 /  21.2  |  0.01/  34    |  0.01/ -35    |   0.99    | 215.48      | 11.8 / 17.1
+    5 |  28.9 /  23.2  |  0.00/ 171    |  0.00/-120    |   1.00    | 196.73      |  9.8 / 13.8
+   10 |  27.5 /  23.5  |    (n/a: above lock-in rate)     |   1.00    | 111.30      | 11.8 / 17.3
+overruns after track: 0
+=== fd 700 a 380  overruns before: 0
+[ 10.95]   measuring at fd 700 a 380: mean 1484
+[ 20.89]   measuring at fd 700 a 380: mean 1155
+[ 30.83]   measuring at fd 700 a 380: mean 1445
+[  3.79] spot P0 1391 at (1648.2,2216.6) radii 45.5/46.5
+  col x |1.8012| at 34 deg ; col y |2.7745| at 155 deg -> thx 34, thy 65, difference 31 deg ; |y|/|x| 1.54
+overruns after phase: 0
+track fd 700 phi 115 kp_x 0.069 kp_y 0.076
+baseline: T lock (1617.0,2228.0), power 1241, dd rate 20.2/s
+    1 |  30.4 /  20.3  |  1.31/ -17    |  1.55/  14    |   0.93    |   0.85      | 29.5 / 23.8
+    2 |  30.2 /  21.1  |  1.07/  15    |  1.34/  28    |   0.75    |   0.84      | 25.0 / 22.9
+    5 |  29.0 /  23.1  |  0.60/  63    |  1.02/  47    |   0.46    |   0.84      | 14.2 / 16.9
+   10 |  27.5 /  23.4  |    (n/a: above lock-in rate)     |   0.40    |   0.89      |  3.7 /  3.3
+overruns after track: 0
+=== fd 800 a 560  overruns before: 0
+[ 10.93]   measuring at fd 800 a 560: mean 1453
+[ 20.86]   measuring at fd 800 a 560: mean 667
+[ 30.80]   measuring at fd 800 a 560: mean 490
+[  3.79] spot P0 1288 at (1654.3,2234.8) radii 49.9/38.0
+  col x |0.9226| at -0 deg ; col y |3.2337| at 140 deg -> thx -0, thy 50, difference 51 deg ; |y|/|x| 3.51
+overruns after phase: 0
+track fd 800 phi 130 kp_x 0.181 kp_y 0.065
+baseline: T lock (1621.0,2234.0), power 1185, dd rate 20.0/s
+    1 |  30.4 /  20.4  |  1.13/ -12    |  1.61/   4    |   0.91    |   0.78      | 30.2 / 24.8
+    2 |  30.2 /  21.1  |  1.13/ -17    |  1.41/  18    |   0.81    |   0.76      | 42.8 / 23.5
+    5 |  28.9 /  23.2  |  0.27/ -57    |  0.38/  89    |   0.18    |   0.74      | 49.1 / 11.0
+   10 |  27.4 /  23.4  |    (n/a: above lock-in rate)     |   0.32    |   0.77      | 26.4 /  6.2
+overruns after track: 0
+SWEEP_DONE

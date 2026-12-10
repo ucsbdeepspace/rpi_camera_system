@@ -1,0 +1,114 @@
+== n_bench400_r1
+[ 11.04] spot (RX holding) P0 1341 at (1623.9,2267.2)
+baseline: T lock (1598.5,2272.0), power 1374, dd rate 20.0/s
+    1 |  30.4 /  20.4  |  1.46/ -11    |  1.57/  31    |   0.88    |   0.65      | 32.8 / 23.6
+    2 |  30.2 /  21.2  |  0.75/ -25    |  0.56/  69    |   0.55    |   0.63      | 19.6 / 16.0
+    5 |  28.9 /  23.2  |  0.25/  87    |  0.31/  83    |   0.41    |   0.58      |  6.4 /  5.4
+   10 |  27.6 /  23.4  |    (n/a: above lock-in rate)     |   0.41    |   0.54      |  8.9 /  4.7
+   20 |  22.0 /  15.0  |    (n/a: above lock-in rate)     |   0.52    |   0.64      |  5.3 /  3.3
+  hold        0 Hz: xc sd 5.5 yc sd 2.7  |dxc| max 9 |dyc| max 8  power med 1374 min 1237
+  circle      1 Hz: xc sd 32.8 yc sd 23.6  |dxc| max 29 |dyc| max 16  power med 1209 min 492
+  circle      2 Hz: xc sd 19.6 yc sd 16.0  |dxc| max 36 |dyc| max 18  power med 752 min 29
+  circle      5 Hz: xc sd 6.4 yc sd 5.4  |dxc| max 17 |dyc| max 13  power med 559 min 454
+  circle     10 Hz: xc sd 8.9 yc sd 4.7  |dxc| max 22 |dyc| max 11  power med 558 min 346
+  circle     20 Hz: xc sd 5.3 yc sd 3.3  |dxc| max 8 |dyc| max 7  power med 719 min 682
+  hold_end    0 Hz: xc sd 1.9 yc sd 1.5  |dxc| max 6 |dyc| max 5  power med 1564 min 1521
+== n_static_r1
+[ 11.06] spot (RX holding) P0 1347 at (1645.5,2257.5)
+STATIC baseline: T parked (1620,2258), raw PD mean 1555, 4215 samples/s
+    1 |  30.4 /  20.3  |    (static: T parked)            |   0.43    |   0.67      |  0.0 /  0.0
+    2 |  30.3 /  21.2  |    (static: T parked)            |   0.40    |   0.65      |  0.0 /  0.0
+    5 |  28.8 /  23.1  |    (static: T parked)            |   0.39    |   0.60      |  0.0 /  0.0
+   10 |  27.3 /  23.3  |    (static: T parked)            |   0.39    |   0.57      |  0.0 /  0.0
+   20 |  22.0 /  14.9  |    (static: T parked)            |   0.45    |   0.68      |  0.0 /  0.0
+/usr/lib/python3/dist-packages/numpy/_core/_methods.py:223: RuntimeWarning: Degrees of freedom <= 0 for slice
+  ret = _var(a, axis=axis, dtype=dtype, out=out, ddof=ddof,
+/usr/lib/python3/dist-packages/numpy/_core/_methods.py:181: RuntimeWarning: invalid value encountered in divide
+  arrmean = um.true_divide(arrmean, div, out=arrmean,
+/usr/lib/python3/dist-packages/numpy/_core/_methods.py:215: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+Traceback (most recent call last):
+  File "/tmp/claude-1000/s/366271941347/scratchpad/holdchk.py", line 6, in <module>
+    print('  %-8s %4.0f Hz: xc sd %.1f yc sd %.1f  |dxc| max %.0f |dyc| max %.0f  power med %.0f min %.0f'%(lab,fr,r[:,4].std(),r[:,5].std(),abs(np.diff(r[:,4])).max(),abs(np.diff(r[:,5])).max(),np.median(r[:,9]),r[:,9].min()))
+                                                                                                                                             ~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3/dist-packages/numpy/_core/_methods.py", line 44, in _amax
+    return umr_maximum(a, axis, None, out, keepdims, initial, where)
+ValueError: zero-size array to reduction operation maximum which has no identity
+== n_bench400_r2
+[ 11.03] spot (RX holding) P0 1331 at (1652.1,2252.6)
+baseline: T lock (1617.0,2253.0), power 1423, dd rate 20.0/s
+    1 |  30.4 /  20.4  |  1.76/ -17    |  1.45/   3    |   0.92    |   0.96      | 38.5 / 21.6
+    2 |  30.2 /  21.1  |  1.54/  -6    |  0.99/  28    |   0.72    |   0.94      | 34.3 / 18.6
+    5 |  28.9 /  23.1  |  0.17/ 120    |  0.35/  82    |   0.38    |   0.86      |  6.1 /  5.8
+   10 |  27.4 /  23.3  |    (n/a: above lock-in rate)     |   0.38    |   0.83      |  2.3 /  2.9
+   20 |  21.9 /  15.0  |    (n/a: above lock-in rate)     |   0.48    |   0.96      |  6.3 /  3.3
+  hold        0 Hz: xc sd 2.1 yc sd 1.8  |dxc| max 6 |dyc| max 7  power med 1423 min 1330
+  circle      1 Hz: xc sd 38.5 yc sd 21.6  |dxc| max 38 |dyc| max 20  power med 1305 min 871
+  circle      2 Hz: xc sd 34.3 yc sd 18.6  |dxc| max 47 |dyc| max 21  power med 1028 min 101
+  circle      5 Hz: xc sd 6.1 yc sd 5.8  |dxc| max 19 |dyc| max 15  power med 543 min 469
+  circle     10 Hz: xc sd 2.3 yc sd 2.9  |dxc| max 7 |dyc| max 9  power med 548 min 353
+  circle     20 Hz: xc sd 6.3 yc sd 3.3  |dxc| max 7 |dyc| max 7  power med 680 min 623
+  hold_end    0 Hz: xc sd 0.8 yc sd 0.7  |dxc| max 2 |dyc| max 2  power med 1251 min 1200
+== n_static_r2
+[ 11.04] spot (RX holding) P0 1408 at (1656.4,2251.8)
+STATIC baseline: T parked (1622,2245), raw PD mean 1485, 4215 samples/s
+    1 |  30.4 /  20.4  |    (static: T parked)            |   0.44    |   1.01      |  0.0 /  0.0
+    2 |  30.3 /  21.1  |    (static: T parked)            |   0.42    |   0.98      |  0.0 /  0.0
+    5 |  28.8 /  23.2  |    (static: T parked)            |   0.40    |   0.92      |  0.0 /  0.0
+   10 |  27.6 /  23.1  |    (static: T parked)            |   0.39    |   0.95      |  0.0 /  0.0
+   20 |  21.9 /  14.8  |    (static: T parked)            |   0.46    |   1.08      |  0.0 /  0.0
+/usr/lib/python3/dist-packages/numpy/_core/_methods.py:223: RuntimeWarning: Degrees of freedom <= 0 for slice
+  ret = _var(a, axis=axis, dtype=dtype, out=out, ddof=ddof,
+/usr/lib/python3/dist-packages/numpy/_core/_methods.py:181: RuntimeWarning: invalid value encountered in divide
+  arrmean = um.true_divide(arrmean, div, out=arrmean,
+/usr/lib/python3/dist-packages/numpy/_core/_methods.py:215: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+Traceback (most recent call last):
+  File "/tmp/claude-1000/s/366271941347/scratchpad/holdchk.py", line 6, in <module>
+    print('  %-8s %4.0f Hz: xc sd %.1f yc sd %.1f  |dxc| max %.0f |dyc| max %.0f  power med %.0f min %.0f'%(lab,fr,r[:,4].std(),r[:,5].std(),abs(np.diff(r[:,4])).max(),abs(np.diff(r[:,5])).max(),np.median(r[:,9]),r[:,9].min()))
+                                                                                                                                             ~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3/dist-packages/numpy/_core/_methods.py", line 44, in _amax
+    return umr_maximum(a, axis, None, out, keepdims, initial, where)
+ValueError: zero-size array to reduction operation maximum which has no identity
+== n_bench400_r3
+[ 11.03] spot (RX holding) P0 1432 at (1656.9,2249.9)
+baseline: T lock (1611.0,2247.0), power 1500, dd rate 20.2/s
+    1 |  30.5 /  20.4  |  1.86/ -20    |  1.49/  -4    |   0.94    |   1.50      | 40.2 / 21.7
+    2 |  30.2 /  21.2  |  1.63/  -4    |  1.03/  27    |   0.71    |   1.46      | 36.6 / 17.8
+    5 |  28.8 /  23.1  |  0.36/ 109    |  0.42/  77    |   0.38    |   1.35      |  9.5 /  7.2
+   10 |  27.5 /  23.3  |    (n/a: above lock-in rate)     |   0.37    |   1.35      |  3.6 /  3.9
+   20 |  21.9 /  14.7  |    (n/a: above lock-in rate)     |   0.48    |   1.53      |  5.8 /  6.3
+  hold        0 Hz: xc sd 1.6 yc sd 1.1  |dxc| max 5 |dyc| max 3  power med 1500 min 1476
+  circle      1 Hz: xc sd 40.2 yc sd 21.7  |dxc| max 30 |dyc| max 18  power med 1415 min 1200
+  circle      2 Hz: xc sd 36.6 yc sd 17.8  |dxc| max 51 |dyc| max 24  power med 1060 min 267
+  circle      5 Hz: xc sd 9.5 yc sd 7.2  |dxc| max 29 |dyc| max 19  power med 565 min 450
+  circle     10 Hz: xc sd 3.6 yc sd 3.9  |dxc| max 11 |dyc| max 10  power med 561 min 330
+  circle     20 Hz: xc sd 5.8 yc sd 6.3  |dxc| max 6 |dyc| max 6  power med 721 min 664
+  hold_end    0 Hz: xc sd 2.4 yc sd 1.6  |dxc| max 7 |dyc| max 6  power med 1503 min 1453
+== n_static_r3
+[ 11.03] spot (RX holding) P0 1404 at (1658.8,2249.7)
+STATIC baseline: T parked (1624,2246), raw PD mean 1548, 4214 samples/s
+    1 |  30.4 /  20.3  |    (static: T parked)            |   0.44    |   1.00      |  0.0 /  0.0
+    2 |  30.2 /  21.1  |    (static: T parked)            |   0.42    |   0.98      |  0.0 /  0.0
+    5 |  28.8 /  23.1  |    (static: T parked)            |   0.41    |   0.91      |  0.0 /  0.0
+   10 |  27.5 /  23.0  |    (static: T parked)            |   0.40    |   0.91      |  0.0 /  0.0
+   20 |  22.0 /  14.7  |    (static: T parked)            |   0.46    |   1.05      |  0.0 /  0.0
+/usr/lib/python3/dist-packages/numpy/_core/_methods.py:223: RuntimeWarning: Degrees of freedom <= 0 for slice
+  ret = _var(a, axis=axis, dtype=dtype, out=out, ddof=ddof,
+/usr/lib/python3/dist-packages/numpy/_core/_methods.py:181: RuntimeWarning: invalid value encountered in divide
+  arrmean = um.true_divide(arrmean, div, out=arrmean,
+/usr/lib/python3/dist-packages/numpy/_core/_methods.py:215: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+Traceback (most recent call last):
+  File "/tmp/claude-1000/s/366271941347/scratchpad/holdchk.py", line 6, in <module>
+    print('  %-8s %4.0f Hz: xc sd %.1f yc sd %.1f  |dxc| max %.0f |dyc| max %.0f  power med %.0f min %.0f'%(lab,fr,r[:,4].std(),r[:,5].std(),abs(np.diff(r[:,4])).max(),abs(np.diff(r[:,5])).max(),np.median(r[:,9]),r[:,9].min()))
+                                                                                                                                             ~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3/dist-packages/numpy/_core/_methods.py", line 44, in _amax
+    return umr_maximum(a, axis, None, out, keepdims, initial, where)
+ValueError: zero-size array to reduction operation maximum which has no identity
+== n_hold60_400
+[ 11.05] spot (RX holding) P0 1429 at (1660.6,2248.6)
+baseline: T lock (1635.0,2247.0), power 1433, dd rate 20.0/s
+  hold        0 Hz: xc sd 8.0 yc sd 2.3  |dxc| max 11 |dyc| max 7  power med 1433 min 1214
+  hold_end    0 Hz: xc sd 3.8 yc sd 2.8  |dxc| max 8 |dyc| max 9  power med 1437 min 1276
+BENCH_DONE
