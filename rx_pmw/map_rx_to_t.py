@@ -52,7 +52,12 @@ def gauss(XY, P0, x0, y0, wa, wb, th, bg):
 def fit(sc):
     v, x, y = sc[:, 0], sc[:, 1], sc[:, 2]
     i = v.argmax()
-    p, cov = curve_fit(gauss, (x, y), v, p0=[v.max() - 25, x[i], y[i], 50, 40, 0.0, 25], maxfev=20000)
+    # starting radii from the half-max extent (FWHM ~ 1.18 x the 1/e^2 radius), so the fit
+    # works for both the 12-09 actuator's ~65-count spot and the stiffer one's ~700-1300
+    k = v > 25 + 0.5 * (v.max() - 25)
+    wa = max(20.0, (x[k].max() - x[k].min()) / 1.18) if k.sum() > 2 else 50
+    wb = max(20.0, (y[k].max() - y[k].min()) / 1.18) if k.sum() > 2 else 40
+    p, cov = curve_fit(gauss, (x, y), v, p0=[v.max() - 25, x[i], y[i], wa, wb, 0.0, 25], maxfev=20000)
     e = np.sqrt(np.diag(cov))
     res = v - gauss((x, y), *p)
     return p, e, res.std() / max(p[0], 1)

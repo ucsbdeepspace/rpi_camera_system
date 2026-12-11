@@ -91,6 +91,97 @@ change is expected near the 37-40Hz mechanical resonance). The spot also
 moved ~176px on the sensor during the soldering, so any earlier
 `--roi-pos` values are stale.
 
+## Actuator 2 (stiffer flexure) on TX: ~10-20x stiffer, resonance ~70-100 Hz, map and first tracking sweep -- but TX x below ~1050-1100 is erratic, and the spot still needs centring (2026-12-10, late afternoon) -- IN PROGRESS
+
+TX (= "T" in the older entries and the scripts: the steering side, photodiode on its PA0)
+got the stiffer actuator; RX unchanged. Axes may be swapped/reversed vs actuator 1 --
+irrelevant to the lock-in (phi and Mt are measured) and to scoring (map re-measured).
+
+### Finding the beam, and two traps
+
+- First wide scan: light only at TX x ~100-350 (near the 95 floor = near full one-sided
+  drive on the bipolar amp), as **erratic stripes**. Beam blocked -> flat background, so
+  real light, not pickup. The user moved the TX mount; the spot came into range.
+- **Mount moves are easy to overdo**: a ~900-count correction overshot the whole TX range
+  (no light anywhere 95-4000) and took several rounds to recover. With the amp off the
+  meter (`pd_live_fc.py`) sees light only when the peak is within ~400 counts of rest, so
+  it is a poor guide from far away. **`t_fta_controller/scan_live.py`** (new) repeats a
+  coarse full-range scan (~30 s/pass) with an on-screen map, peak marker, and "move by
+  dx, dy" text -- use that to steer the mount, then the meter for the last bit.
+- **Camera (ASI290) sees the TX beam move**, but only ~0.05 px/count in x and ~0.04 in y
+  (diagonal on the sensor; TX x +300 -> (+14, -14) px, y +300 -> (+3, +12) px) -- i.e.
+  ~0.1-0.2 um/count vs ~2.5 for actuator 1. No camera frame was captured while coupled,
+  so the camera can't yet give a target; **capture one next time the spot is centred**.
+- **`adc_stream_start 1` blocks command handling on this firmware**: while it streams, T
+  stops answering `get_status` and does not execute `set_x`/`set_y` (found when a slow
+  set_x sweep read flat and the tip did not move; isr_max_cycles rose to 21812 > 20000).
+  Parking first and then streaming reads correctly (899 at the spot). **So the dither-off
+  `hysteresis_pass.py` results (12-09 raw-stream passes, and the 12-10 "dither off" rows
+  above) are suspect** -- the commanded steps may not have been executed in time; only
+  the dither-on pass (reads `dd`) is trustworthy. Redo dither-off hysteresis with the
+  lock-in at a tiny dither (a 5, kp 0) or grid_scan, not the stream.
+
+### Erratic region: TX x below ~1050-1100
+
+Slow set_x sweep 2048 -> 900 -> 2048 (5-count steps, 0.1 s, y 2048), PD from a tiny
+fd 200 / a 5 dither at kp 0 (`results/actuator2_20261210/xsweep3.npy`): smooth curve
+through the spot above x ~1100 (spread 2-60 ADC); **below ~1050-1100 the reading jumps
+30-400 with spread ~100**, both directions, no big jumps involved. Scans show the same
+scattered bright points there. User saw nothing by eye (motion is ~0.1-0.2 mm total).
+Suspect a mechanical contact/stop or snap at that end of x (~950 counts from centre), or
+amp behaviour with this coil -- not resolved. Down vs up shift ~50 counts (small next to
+the ~900-count spot). **Keep tracking excursions above x ~1150**: centre the spot near
+2048 with the mount.
+
+### Spot and response
+
+- Spot ~700 x 1300 counts at half max (1/e^2 radii ~470 x 870 from the fit), **two lobes**
+  (multimode), peak ~1000-1200 at the current attenuator. `map_rx_to_t.fit` now seeds its
+  widths from the half-max extent (works for both actuators).
+- **Frequency response** (`t_fta_controller/flank_freq_response.py` -- new: park on the
+  spot flank, dither at each fd with kp 0, |AB|/(slope a); no lock needed;
+  `flank_freq_response_20261210T160655_act2`): **x resonance ~70-75 Hz (peak ~2.5x the
+  low-f level), y ~70-100 Hz (possibly two modes)**; roll-off ~f^-2.4 above. a_eff at
+  200 Hz x 0.27 / y 0.19 (actuator 1: ~0.005-0.012); at 400 Hz ~0.05. y's low-f response is
+  ~half of x's.
+- **RX->TX map** (`map_rx_to_t_20261210T161302`, +-5 RX counts, window 500-2300 x
+  700-3000, step 40): M = [[2.4, 53.4], [-81.7, 13.1]] T counts per RX count (cols rx, ry);
+  actuator 1 was ~2-3. A 10-count RX circle = TX ellipse ~830 x 530 counts, ~1.5x larger
+  relative to the spot than on actuator 1; **radius 6.5 matches actuator 1's relative
+  size**. (`..._160930_bad_minus_ry` = first try, -ry point ran off the window.)
+- **dither_phase at fd 200, a 60, offsets +-50**: lock holds at ~0.9-0.97 of P0; Mt varies
+  with which lobe it locks on (y column 0.18-0.32, angle off 90 deg 16-49 deg); best phi
+  160-185.
+
+### First tracking sweep (radius 6.5, max-delta 150; `track_circle_20261210T16*_act2_*`)
+
+Per rate: dither_phase -> best phi, per-axis kp for per-update gain g. P / scan P0:
+
+| setting | 1 Hz | 2 Hz | 5 Hz | 10 Hz | 20 Hz |
+|---|---|---|---|---|---|
+| fd 200 a 60, g 0.11 | 0.66 | 0.22 | 0.24 | 0.35 | 0.10 |
+| fd 200 a 60, g 0.22 | 0.72 | 0.50 | 0.21 | 0.43 | 0.31 |
+| fd 300 a 180, g 0.11 | 0.68 | 0.33 | 0.36 | 0.43 | 0.54 |
+| **fd 300 a 180, g 0.22** | **0.86** | **0.53** | 0.14 | 0.44 | 0.53 |
+| fd 400 a 270, g 0.11 | 0.79 | lost | | | |
+| fd 400 a 270, g 0.22 | scan fit failed (erratic points) | | | | |
+
+Worse than actuator 1 at fd 400 (0.96 / 0.70) so far -- but **the spot sat at x ~1540,
+so the circle (TX x +-350) reached x ~1190, next to the erratic region**; treat these as
+provisional.
+
+### Next
+
+1. Centre the spot near TX (2048, 2048) with the mount (`scan_live.py`, then the meter);
+   capture a camera frame of the coupled state. Spot is now at ~(1250, 2200) (scan
+   `pd_grid_scan_20261210T172059`).
+2. Re-run dither_phase + the rate/gain sweep (fd 200-600, a scaled by the flank
+   response), then the benchmark (radius 6.5 and 10, 3 repeats + static + 60 s hold).
+3. Look at the x < 1100 behaviour (mechanical contact? amp?) if it limits anything.
+4. Redo the dither-off hysteresis without the raw stream.
+
+**State left:** TX and RX idle, amp off, DACs 2048; gn_* defaults; RX ROM 0x0D=00.
+
 ## Actuator 1 wrapped up: fd 400 dither tracks best (dither-rate sweep 200-1000 Hz), fd 200 vs fd 400 benchmarks, the dither frees T's stiction, ASI camera sees a multimode spot (2026-12-10)
 
 Same bench as the 12-09 entries below (T = the transmit/steering side, photodiode on its
@@ -123,6 +214,10 @@ power just holding.
   for focusing by hand. `asi290_preview.py` for the full frame.
 
 ### Hysteresis with the dither on (`hysteresis_pass.py --dither`, step 5, dwell 0.2)
+
+**Caveat (found later the same day): the dither-off rows used the raw ADC stream, during
+which the firmware does not execute set_x/set_y promptly -- treat them as suspect** (see the
+actuator 2 entry above). The dither-on rows read `dd` and stand.
 
 Back-to-back with/without dither, same window (`hysteresis_pass_20261210T144745_dither`,
 `..._145024`). Peak shift forward minus back, counts:
@@ -327,7 +422,7 @@ off; RX: open loop, 2048, amp off). **Every run left both boards idle, amp off, 
   rectification from the gradient-direction error plus the saturating gradient. Where it
   lands sets the 5 Hz power (control 0.67, fd 160 0.50; T parked at the lock point 0.48).
 
-- **T hysteresis, quasi-static** (`t_fta_controller/hysteresis_pass.py`, raw PD stream,
+- **(Suspect -- raw-stream method; see the 2026-12-10 actuator 2 entry.)** **T hysteresis, quasi-static** (`t_fta_controller/hysteresis_pass.py`, raw PD stream,
   `hysteresis_pass_20261209T1526*/1527*`): peak position forward minus back = **~70-105
   counts for a +-60 sweep, ~200-250 for +-150, both axes**; the same at 20 ms and 100 ms
   per step, so not stream lag. That is ~2x the 12-08 estimate and comparable to the spot.
