@@ -14,7 +14,9 @@ from acquire_track import TLink, T_PORT, BAUD, grid_scan, ramp  # noqa: E402
 
 ap = argparse.ArgumentParser(); ap.add_argument("--window", default="95,95,4000,4000")
 ap.add_argument("--step", type=int, default=100); ap.add_argument("--secs", type=float, default=1800)
+ap.add_argument("--target", default="")
 a = ap.parse_args(); win = [int(v) for v in a.window.split(",")]
+TARGETS = [tuple(int(u) for u in s.split(",")) for s in a.target.split(";") if s]
 os.environ.setdefault("DISPLAY", ":0")
 ts = serial.Serial(T_PORT, BAUD, timeout=0.002); time.sleep(0.3); ts.reset_input_buffer(); t = TLink(ts)
 stop = {"now": False}
@@ -35,14 +37,17 @@ try:
         img = cv2.resize(img, (len(xs) * S, len(ys) * S), interpolation=cv2.INTER_NEAREST)
         def px(X, Y): return (int((X - xs[0]) / a.step * S + S / 2), int((ys[-1] - Y) / a.step * S + S / 2))
         cv2.drawMarker(img, px(2048, 2048), (255, 255, 255), cv2.MARKER_CROSS, 30, 1)
+        for tx_, ty_ in TARGETS: cv2.drawMarker(img, px(tx_, ty_), (0, 255, 255), cv2.MARKER_SQUARE, 26, 2)
         i = np.argmax(v); lit = v.max() > 80
-        if lit: cv2.drawMarker(img, px(x[i], y[i]), (0, 0, 255), cv2.MARKER_TILTED_CROSS, 24, 2)
+        mm = (v > 25 + 0.5 * (v.max() - 25)) & (x > 900); ww = v[mm] - 25
+        cx, cy = ((x[mm] * ww).sum() / ww.sum(), (y[mm] * ww).sum() / ww.sum()) if lit and mm.any() else (0, 0)
+        if lit: cv2.drawMarker(img, px(cx, cy), (0, 0, 255), cv2.MARKER_TILTED_CROSS, 24, 2)
         pad = np.zeros((90, img.shape[1], 3), np.uint8)
         txt1 = ("peak %4.0f at x %d, y %d" % (v.max(), x[i], y[i])) if lit else "no beam in range (max %.0f)" % v.max()
-        txt2 = ("move it by dx %+d, dy %+d to centre" % (2048 - x[i], 2048 - y[i])) if lit else "keep sweeping the mount slowly"
+        txt2 = ("centroid %d, %d" % (cx, cy)) if lit else "keep sweeping the mount slowly"
         cv2.putText(pad, txt1, (10, 32), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
         cv2.putText(pad, txt2 + "   scan %d" % n, (10, 70), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 200, 200), 1)
-        cv2.imshow(W, np.vstack([pad, img])); print(time.strftime("%H:%M:%S"), txt1, flush=True)
+        cv2.imshow(W, np.vstack([pad, img])); print(time.strftime("%H:%M:%S"), txt1, "|", txt2, flush=True)
         if (cv2.waitKey(50) & 0xFF) == ord('q') or cv2.getWindowProperty(W, cv2.WND_PROP_VISIBLE) < 1: break
 finally:
     t.estop(); t.cmd("stop", 0.1); t.cmd("set_roi 95 95 4000 4000", 0.05)

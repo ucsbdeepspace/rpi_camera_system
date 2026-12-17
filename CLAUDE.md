@@ -91,7 +91,129 @@ change is expected near the 37-40Hz mechanical resonance). The spot also
 moved ~176px on the sensor during the soldering, so any earlier
 `--roi-pos` values are stale.
 
-## Actuator 2 (stiffer flexure) on TX: ~10-20x stiffer, resonance ~70-100 Hz, map and first tracking sweep -- but TX x below ~1050-1100 is erratic, and the spot still needs centring (2026-12-10, late afternoon) -- IN PROGRESS
+## Actuator 2 vs actuator 1: at matched difficulty the stiffer flexure tracks to ~3 Hz (actuator 1 ~2 Hz); both are no better than a parked TX from ~5-7 Hz. Same 79 um circle is ~2x harder now -- the coupling spot is half as wide in RX counts (2026-12-17)
+
+Continues the 12-10 actuator 2 entry below (its "Next" list is done except the x < 1100
+investigation and the dither-off hysteresis redo). TX = the steering side ("T" in scripts).
+
+### Re-centring the spot: what works and what doesn't
+
+- The mount was moved several times; the spot left TX's range twice. **Steer with
+  `t_fta_controller/follow_live.py`** (new): TX locks onto the spot with the lock-in (fd 200,
+  a 60, phi 175, kp 0.75/1.07) and follows it while the mount is turned; the window shows
+  the lock position at 20/s with a trail, a target box (`--target x,y`) and the power. On
+  loss (< bg + 30 % of the scan peak for 0.5 s) it parks, does a step-200 full scan
+  (~10 s) and re-locks. This got the spot to the target in a few minutes after
+  `scan_live.py` (a 30 s/pass full scan, now with a centroid readout and `--target`
+  marker) proved too slow ("darts blindfolded").
+- **The ASI camera can't aim the mount.** `cam_tx_jacobian.py` (new) measures how the TX
+  beam moves on the camera per DAC count, amp on, +-600 about 2048: J = [[0.031, 0.023],
+  [-0.037, 0.029]] px/count (cols TX x, y; clean, centres repeat to ~1 px;
+  `results/cam_tx_jacobian_20261217T123018.json`). But a mount move that shifted the
+  camera spot (+21, -22) px moved the coupling peak by (-420, +1330) TX counts, where J
+  predicts (-18, -54) px for that -- the camera does not see the beam at the RX fiber's
+  plane, so camera position does not fix coupling position. (A first camera-guided nudge
+  also had the sign wrong and sent the spot the wrong way.) `cam_target_live.py` (live crop
+  with a target cross) is still handy to see that the mount moved.
+- Coupled-state camera spot on 12-17 (before the later moves): (1074.8, 597.0) px, 32 us,
+  saturated (`results/actuator2_20261217/cam_coupled.json`).
+- Final position: scan centroid ~(2440, 2570) RX idle (`pd_grid_scan_20261217T125601`);
+  lock with RX holding ~(1900-2100, 1950-2100). Erratic stripes now at x < ~900. New:
+  a faint broad patch (~150) at x 3000-4000, y 2300-3000, and a bright streak along
+  y < 200 -- not in any circle's path, not investigated.
+
+### Spot and map (12-17)
+
+- RX->TX map after the moves (`map_rx_to_t_20261217T125627`): M = [[-7.9, 64.4],
+  [-98.7, 9.6]] T counts per RX count -- same shape as 12-10, ~15 % larger. A radius-10
+  circle = TX ellipse 1008 x 623 counts.
+- Spot fit radii ~500 x 900-1290 counts (two lobes in y; varies scan to scan).
+- **In RX counts the coupling spot is about half as wide as on 12-09/10**: TX radii / M =
+  ~8-12 RX counts vs ~16-24. So the same 79 um circle sweeps the beam across most of the
+  spot: TX parked keeps 0.2 of P0 (actuator 1: 0.47). Not the attenuator (it scales the
+  spot, not its width; the 12-09/10 peaks were unclipped). Most likely the actuator swap
+  moved the TX fiber tip axially (different focus at the RX fiber); the user didn't move
+  anything else. A Gaussian model with each day's map and spot gives TX-parked 0.43 for
+  actuator 1 at radius 10 (measured 0.47) and 0.41 for actuator 2 at radius 6; it
+  under-predicts today's two-lobed spot at radius 10 (0.09 vs 0.2 measured).
+
+### Rate/gain sweep at radius 6.5 (morning, before the matched test; median scoring)
+
+fd 200-800, a scaled 60 -> 1200, g 0.11-0.44 (`track_circle_20261217T1*_r_act2c_*`, logs in
+`results/actuator2_20261217/`). P/P0 (median), TX parked ~0.45-0.55:
+
+| setting | 1 Hz | 2 Hz | 5 Hz | 10 Hz | 20 Hz |
+|---|---|---|---|---|---|
+| fd 200 a 60, g 0.33 | 0.91 | 0.56 | 0.35 | 0.49 | 0.64 |
+| fd 300 a 180, g 0.33 | 0.95 | 0.74 | 0.32 | 0.42 | 0.67 |
+| fd 400 a 300, g 0.22 / 0.33 | 0.96 / 0.97 | **0.08 / 0.03** | 0.13 / 0.09 | 0.22 | 0.44 / 0.53 |
+| fd 500 a 540, g 0.44 | 0.91 | 0.91 | 0.75 | 0.36 | 0.58 |
+| **fd 600 a 840, g 0.44** | **0.95** | **0.93** | **0.75** | 0.34 | 0.56 |
+| fd 700 a 1000, g 0.44 | 0.96 | 0.89 | 0.63 | 0.42 | 0.62 |
+| fd 800 a 1200, g 0.33 / 0.44 | 0.91 / 0.93 | 0.74 / 0.51 | 0.59 / 0.67 | 0.44 | 0.64 |
+
+- **fd 400 is a y mode hole** on this actuator (|Mt y| 0.03, a tenth of x); fd 800 is where
+  faster stops helping (x lags 25-30 deg at 1 Hz). fd 500-700 plateau; fd 600 g 0.44 chosen.
+- y is the weak axis at every fd (|Mt y| 0.04-0.3 vs x 0.3-1.0), and on the radius-10
+  circle y is the big axis. **Boosting the y dither did not help** (`*_r10_gnay_*`):
+  gn_ay 1.7 / 2.4 (x dither cut to 600 / 500) raised |Mt y| only 0.09 -> 0.06 / 0.10 and both
+  runs lost the beam before the circles; uncapping kp_y (8.6) chased noise (3 Hz 0.19 vs
+  0.84 capped at 3). The weak y gradient is the spot's shape (2.4x wider in y, two lobes),
+  not the dither size. Keep `min(g/|Mt y|, 3)`.
+
+### Benchmarks (fd 600, a 840, N 4, g 0.44; mean scoring -- see below)
+
+`plot_actuator_compare.py` -> `results/actuator_compare_r10.png`. Score = mean PD power
+over each circle segment (first 1 s skipped) / scanned P0; tracking minus TX parked:
+
+| circle | actuator 1, r 10 (12-10, fd 400) | **actuator 2, r 6 (matched)** | actuator 2, r 10 (same 79 um) |
+|---|---|---|---|
+| 1 Hz | +0.44 (0.92 vs 0.48) | +0.38 (0.86 vs 0.48) | (+0.16, start-step artifact) |
+| 2 Hz | +0.18 (0.64 vs 0.46) | **+0.39** (0.82 vs 0.43) | +0.55 (0.75 vs 0.20) |
+| 3 Hz | -- | **+0.27** (0.66 vs 0.39) | +0.01 |
+| 4 Hz | -- | +0.06 | -0.03 |
+| 5 Hz | 0.00 | +0.07 | -0.05 |
+| 7 Hz | -- | -0.01 | -0.05 |
+| 10 Hz | -0.02 | -0.06 | -0.02 |
+| 20 Hz | +0.01 | +0.10 | -0.04 |
+
+(3 tracking + 3 parked runs each: `track_circle_20261217T13*_r10_bench_r*`, `*_r10_*static*`,
+`*_r6_bench_r*`, `*_r6_bstatic_r*`.)
+
+- **At matched difficulty the stiffer flexure holds a real gain to ~3 Hz** (+0.39 at 2 Hz vs
+  actuator 1's +0.18) and a small one at 4-5 Hz; actuator 1 is at zero by 5 Hz. A modest
+  gain (~1.5x in usable frequency), not a step change.
+- **From ~7 Hz both are no better than parking, slightly worse at 10 Hz** -- the same wall on
+  both actuators, so it is the lock-in loop (update/estimate lag, the gradient vanishing
+  once the lag exceeds ~half a spot), not the flexure's resonance (70-100 Hz here vs 25-35).
+- On the same 79 um circle actuator 2 fails abruptly above 2 Hz (falls off the spot and
+  scores below parked) instead of fading to parked like actuator 1 -- the circle is ~2x the
+  spot. 3 Hz gave 0.84 once in the sweep but 0.03-0.08 in all 3 benchmark runs.
+- **Scoring change: mean, not median.** A parked run's median sits near background when
+  the circle carries the spot off the fiber more than half the time (radius 10: median
+  0.05, mean 0.22). Actuator 1's numbers barely change (0.92/0.64/0.44 at 1/2/5 Hz).
+  Earlier entries' tables are medians.
+- **`track_circle --ramp-in` (new, default 1 s)**: RX walks onto each circle (loop 2's
+  cosine starts at cx + radius) and back off it, instead of stepping a whole radius. The
+  step lost the lock at the start of the 1 Hz segment on actuator 2 at radius 10: 1 Hz
+  0.24-0.45 without, **0.85 with the ramp** (`*_r10_bench_ramp_r4`). All runs before this
+  (including actuator 1's) used the step; it mattered less there (~half a spot).
+- TX-parked power at radius 6 falls with frequency (0.48 at 1 Hz -> ~0.33 at 7-20 Hz) more
+  than actuator 1's (0.48 -> 0.43-0.51); the RX circle's radius overshoots at 5-15 Hz
+  (~10-20 %), which costs more on today's narrower spot.
+
+### Next
+
+1. If the comparison should use the same physical circle, restore the spot size by
+   refocusing the TX fiber (hands-on); otherwise radius 6 stands as the matched test.
+2. The 7-10 Hz wall is the lock-in: options are firmware gn_mat (full 2x2 from Mt), a
+   faster gradient estimate (gn_slide), feed-forward, or a notch -- the 12-09 list.
+3. Still open from 12-10: the x < ~1100 erratic region (now x < 900 after the moves; plus the
+   new right-edge patch and bottom streak), dither-off hysteresis without the raw stream.
+
+**State left:** TX and RX idle, amp off, DACs 2048, gn_* defaults; RX ROM 0x0D=00.
+
+## Actuator 2 (stiffer flexure) on TX: ~10-20x stiffer, resonance ~70-100 Hz, map and first tracking sweep -- but TX x below ~1050-1100 is erratic, and the spot still needs centring (2026-12-10, late afternoon) -- continued 12-17 above
 
 TX (= "T" in the older entries and the scripts: the steering side, photodiode on its PA0)
 got the stiffer actuator; RX unchanged. Axes may be swapped/reversed vs actuator 1 --

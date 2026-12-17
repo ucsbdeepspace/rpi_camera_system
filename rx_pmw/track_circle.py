@@ -126,6 +126,8 @@ def main():
     ap.add_argument("--freqs", default="1,2,5,10,20")
     ap.add_argument("--radius", type=float, default=10, help="RX ROM counts")
     ap.add_argument("--secs", type=float, default=6)
+    ap.add_argument("--ramp-in", type=float, default=1.0,
+                    help="s to walk RX onto / off each circle (0 = step, the pre-12-17 behaviour)")
     ap.add_argument("--hold", type=float, default=4)
     ap.add_argument("--approach", type=int, default=40)
     ap.add_argument("--fd", type=float, default=200)
@@ -282,8 +284,19 @@ def main():
         s0 = time.time()
         pump_dd(a.hold)
         segs.append(("hold", 0.0, s0, time.time()))
+        def ramp_rx(y0, x0, y1, x1, secs):
+            """Walk RX loop targets (ry, rx) in whole counts over secs, reading T meanwhile."""
+            n = int(max(abs(y1 - y0), abs(x1 - x0)))
+            for k in range(1, n + 1):
+                rx.cmd("set_target_x %d" % round(y0 + (y1 - y0) * k / n), None, 0.0)
+                rx.cmd("set_target_y %d" % round(x0 + (x1 - x0) * k / n), None, 0.0)
+                pump_dd(secs / n)
+
         for f in freqs:
-            # centred on the hold point (loop 2 steps by one radius at the start)
+            # centred on the hold point; the cosine on loop 2 starts at cx + radius, so walk
+            # there first (--ramp-in s) instead of stepping a whole radius at once
+            if a.ramp_in > 0:
+                ramp_rx(cy, cx, cy, cx + round(a.radius), a.ramp_in)
             rx.cmd("start_circle %d %d %d %d" % (round(f * 1000), round(a.radius * 10), cy, cx),
                    "OK", 1.0)
             pump_dd(max(1.0, 3.0 / f))
@@ -291,6 +304,9 @@ def main():
             pump_dd(max(a.secs, 6.0 / f))
             segs.append(("circle", f, s0, time.time()))
             rx.cmd("stop_sine", None, 0.3)
+            last = rx.recent(0.2)
+            if a.ramp_in > 0 and len(last):
+                ramp_rx(int(round(last[-1, 1])), int(round(last[-1, 2])), cy, cx, a.ramp_in)
             rx.cmd("set_target_x %d" % cy, "OK")
             rx.cmd("set_target_y %d" % cx, "OK")
             pump_dd(1.0)
