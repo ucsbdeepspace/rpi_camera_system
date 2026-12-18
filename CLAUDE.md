@@ -96,6 +96,32 @@ moved ~176px on the sensor during the soldering, so any earlier
 Continues the 12-10 actuator 2 entry below (its "Next" list is done except the x < 1100
 investigation and the dither-off hysteresis redo). TX = the steering side ("T" in scripts).
 
+### Deck outline for the 12-18 meeting (all figures in `results/`)
+
+1. **The bench**: TX steers with a dither lock-in on the photodiode; RX runs known circles
+   in closed loop, measured by its PMW3389, so tracking is scored against measured motion.
+   (No figure yet -- a block diagram.)
+2. **Actuator 1 (thin flexure) tuning**: a faster dither helps up to ~400-700 Hz; best fd 400.
+   `dither_rate_sweep_20261210.png`
+3. **Actuator 2 (stiff flexure)**: ~10-20x stiffer, resonance ~30 -> ~70 Hz, ~25-30x more
+   relative motion at 200 Hz; best fd 600 (fd 400 is a y dead spot).
+   `freq_response_actuators.png`
+4. **Head-to-head at matched difficulty**: actuator 2 holds a real gain to ~3 Hz (+0.39 at
+   2 Hz vs +0.18), actuator 1 ~2 Hz; from ~7 Hz neither beats a parked TX.
+   `actuator_compare_r10.png`, `track_circle_20261217T135710_r6_bench_r1_tracking.png`
+   (and `track_circle_20261210T151835_n_bench400_r1_tracking.png` for actuator 1).
+5. **Why it stops at ~3 Hz**: the loop is fast (x follows RX steps as fast as RX moves); y
+   lands on one of the coupling spot's two lobes (~40 um apart); a fiber bend merged them
+   into a flat top, which was worse. Both fibers are 50 um multimode.
+   `step_test_y_20261217.png`, `spot_before_after_loop_20261217.png`
+6. **Next**: single-mode fiber for a clean Gaussian peak, retest both actuators; lock-in
+   work (gn_mat, faster gradient estimate, feed-forward) for the 7-10 Hz wall. The 10-20 Hz
+   beacon-wobble goal is still well out of reach.
+
+Caveats if asked: 3 repeats per setting; the spot was ~half as wide in RX counts on 12-17 as
+on 12-10 (hence the matched radius 6); actuator 1's 1 Hz score includes the old circle-start
+step (no ramp-in then).
+
 ### Re-centring the spot: what works and what doesn't
 
 - The mount was moved several times; the spot left TX's range twice. **Steer with
