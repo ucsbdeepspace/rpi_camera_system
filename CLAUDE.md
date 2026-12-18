@@ -202,10 +202,48 @@ over each circle segment (first 1 s skipped) / scanned P0; tracking minus TX par
   than actuator 1's (0.48 -> 0.43-0.51); the RX circle's radius overshoots at 5-15 Hz
   (~10-20 %), which costs more on today's narrower spot.
 
+### Step test: the limit is the two-lobed coupling spot, not loop speed (12-17, afternoon)
+
+`track_circle.py --steps S` (new): with TX locked (fd 600 settings), RX square-steps +-S
+counts per axis, `--step-reps` times; `rx_pmw/step_analyze.py` projects T's lock centre
+onto the expected shift (M x measured RX step) and fits a first-order response.
+Figures (`plot_spot_steps.py`): `results/step_test_y_20261217.png`,
+`results/spot_before_after_loop_20261217.png`; tracking traces (`rx_pmw/plot_tracking.py`):
+`track_circle_20261217T135710_r6_bench_r1_tracking.png` (actuator 2, radius 6),
+`..._20261217T141349_r10_bench_ramp_r4_tracking.png`, `..._20261210T151835_n_bench400_r1_tracking.png`
+(actuator 1). In the radius-6 traces: 1-2 Hz follows both axes; 3 Hz y jumps ~400 mid-
+segment (a lobe hop); 4-10 Hz falls behind; at 20 Hz T y ran off to ~3900 and stayed.
+
+- **RX steps that move the beam in TX x: T follows 1.02 (sd 0.1), as fast as RX itself
+  moves (~25 ms delay incl. RX).** The loop is not slow.
+- **RX steps that move the beam in TX y (+-2 -> expected +-200 counts): T settles on one of
+  two places ~520 apart per RX level** (rx +2: 1,800 or 2,340; rx -2: 2,210 or 2,730) -- the
+  spot's two y lobes (similar power, 880 vs 980). It lands on a lobe, not where the beam
+  centre went. This is what breaks the circles above 2-3 Hz (radius 6 = +-6 RX counts in
+  y; the lobes are ~5 RX counts / ~40 um apart). beta 0.3 hops the same way; beta 1.0
+  (no EMA) could not hold a lock (power 472 vs ~900).
+- **A fiber loop on the TX feed merged the lobes into one flat top** (first loop: no change;
+  tightened: one peak, ~half the peak power, ~60 % of the total light), but y got *worse*:
+  no gradient on the flat top, so y settles anywhere over ~1,300 counts and lost the lock
+  twice; x slowed to tau ~110 ms (wider spot, weaker gradient).
+- **Both fibers are aqua-jacketed = almost certainly 50/125 um multimode (OM3/OM4)**: the
+  TX feed from the attenuator (attenuator s/n f97581) and the other cord (labelled
+  3387221-2, "20" on the connector). Source wavelength not recorded. A bend cannot make a
+  multimode coupling spot clean -- **the fix is single-mode fiber** for a Gaussian peak,
+  then retest both actuators.
+- **Attenuator trap:** after turning it up to restore the peak the PD read 4095 everywhere
+  (clipped; PA0 has no clamp), and the reading stayed at 4095 while the knob was turned
+  "all the way down" -- it was just far over range (the log shows it fall to ~50 and climb
+  back through the knob's travel; the input is fine). `t_fta_controller/pd_peak_meter.py X Y`
+  (new) parks TX on the peak (amp on, no dither) with a live red/green reading; with TX at
+  rest the PD reads ~0.62x the peak. Set ~600 at rest -> peak 939 (`pd_grid_scan_20261217T161650`).
+- **State of the optics now: the tight loop may still be on the TX feed fiber** (flat-topped
+  spot, peak ~940). Undo it to get back the two-lobed spot the benchmarks above used.
+
 ### Next
 
-1. If the comparison should use the same physical circle, restore the spot size by
-   refocusing the TX fiber (hands-on); otherwise radius 6 stands as the matched test.
+1. **Single-mode fiber** (both are multimode now) for a clean Gaussian coupling peak, then
+   retest both actuators. Until then radius 6 stands as the matched test.
 2. The 7-10 Hz wall is the lock-in: options are firmware gn_mat (full 2x2 from Mt), a
    faster gradient estimate (gn_slide), feed-forward, or a notch -- the 12-09 list.
 3. Still open from 12-10: the x < ~1100 erratic region (now x < 900 after the moves; plus the

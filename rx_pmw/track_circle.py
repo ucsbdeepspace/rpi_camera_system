@@ -129,6 +129,11 @@ def main():
     ap.add_argument("--ramp-in", type=float, default=1.0,
                     help="s to walk RX onto / off each circle (0 = step, the pre-12-17 behaviour)")
     ap.add_argument("--hold", type=float, default=4)
+    ap.add_argument("--steps", type=float, default=0,
+                    help="step test instead of circles: RX square steps of +-this many counts, "
+                         "per axis (rx then ry), --step-reps times, --step-hold s per level")
+    ap.add_argument("--step-reps", type=int, default=8)
+    ap.add_argument("--step-hold", type=float, default=0.6)
     ap.add_argument("--approach", type=int, default=40)
     ap.add_argument("--fd", type=float, default=200)
     ap.add_argument("--a", type=int, default=20)
@@ -292,6 +297,21 @@ def main():
                 rx.cmd("set_target_y %d" % round(x0 + (x1 - x0) * k / n), None, 0.0)
                 pump_dd(secs / n)
 
+        if a.steps:
+            st_n = int(round(a.steps))
+            for ax_name in ("rx", "ry"):
+                for k in range(a.step_reps):
+                    for sgn in (1, -1):
+                        ty, tx_ = (cy, cx + sgn * st_n) if ax_name == "rx" else (cy + sgn * st_n, cx)
+                        s0 = time.time()
+                        rx.cmd("set_target_x %d" % ty, None, 0.0)
+                        rx.cmd("set_target_y %d" % tx_, None, 0.0)
+                        pump_dd(a.step_hold)
+                        segs.append(("step_" + ax_name, float(sgn * st_n), s0, time.time()))
+                rx.cmd("set_target_x %d" % cy, None, 0.0)
+                rx.cmd("set_target_y %d" % cx, None, 0.0)
+                pump_dd(1.0)
+            freqs = []
         for f in freqs:
             # centred on the hold point; the cosine on loop 2 starts at cx + radius, so walk
             # there first (--ramp-in s) instead of stepping a whole radius at once
