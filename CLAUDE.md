@@ -202,6 +202,16 @@ over each circle segment (first 1 s skipped) / scanned P0; tracking minus TX par
   than actuator 1's (0.48 -> 0.43-0.51); the RX circle's radius overshoots at 5-15 Hz
   (~10-20 %), which costs more on today's narrower spot.
 
+### Frequency response, both actuators (`plot_freq_compare.py` -> `results/freq_response_actuators.png`)
+
+a_eff (tip motion / commanded, 1 = static) from the PD at kp 0: actuator 1 from
+`dither_freq_response_20261209T153407` (a 20), actuator 2 from
+`flank_freq_response_20261210T160655_act2` (a 60). Resonance x ~30 -> ~70 Hz (peak 1.2x ->
+4.1x: actuator 2 is much less damped), y ~25 -> ~70 Hz with a dip at 80 Hz on actuator 2.
+At 200 Hz a_eff 0.010 / 0.006 (act. 1) vs 0.27 / 0.19 (act. 2), ~25-30x more relative
+motion -- why actuator 2 can dither at fd 600. Neither measured at its tracking fd (act. 1
+data stops at 200 Hz, act. 2 at 400). Absolute a_eff +-30 % (slope estimates).
+
 ### Step test: the limit is the two-lobed coupling spot, not loop speed (12-17, afternoon)
 
 `track_circle.py --steps S` (new): with TX locked (fd 600 settings), RX square-steps +-S
